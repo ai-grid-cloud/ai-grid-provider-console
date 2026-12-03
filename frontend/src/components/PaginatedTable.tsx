@@ -1,13 +1,14 @@
 // Ported from krisv/ai-grid-cloud-provider-poc src/shared/dashboard.tsx (Table) at 62319b8:
 // its pagination; the toolbar layout follows PatternFly's table guidelines instead.
 import { useState } from 'react';
-import { Pagination, Toolbar, ToolbarContent, ToolbarItem } from '@patternfly/react-core';
+import { Pagination, Skeleton, Toolbar, ToolbarContent, ToolbarItem } from '@patternfly/react-core';
 
 const PER_PAGE_DEFAULT = 10;
 
 type Props<T> = {
   /** The filtered and sorted rows. */
   rows: T[];
+  isLoading?: boolean;
   /** The list's toolbar items (search, filters, actions), on the left of the pagination. */
   toolbar?: React.ReactNode;
   /**
@@ -28,7 +29,7 @@ type Props<T> = {
  * when there is more than one page. The page is clamped to the last one when the rows shrink,
  * for example after filtering.
  */
-export const PaginatedTable = <T,>({ rows, toolbar, clearAllFilters, children }: Props<T>) => {
+export const PaginatedTable = <T,>({ rows, isLoading, toolbar, clearAllFilters, children }: Props<T>) => {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(PER_PAGE_DEFAULT);
   const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / perPage)));
@@ -52,7 +53,7 @@ export const PaginatedTable = <T,>({ rows, toolbar, clearAllFilters, children }:
         <ToolbarContent>
           {toolbar}
           <ToolbarItem variant="pagination" align={{ default: 'alignEnd' }}>
-            {pagination(false)}
+            {isLoading ? <Skeleton aria-hidden="true" width="8rem" /> : pagination(false)}
           </ToolbarItem>
         </ToolbarContent>
       </Toolbar>

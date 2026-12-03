@@ -68,6 +68,128 @@ the `open-cluster-management:hypershift-addon:agent` ClusterRoleBinding grants t
 `system:authenticated`, so every OpenShift user was let in. Upgrading leaves out every admin who
 is not a cluster-admin until they are bound to the new role.
 
+## OSAC UI plugin
+
+The console can serve federated Overview, Monitoring, Grid clusters, Models, and Subscriptions pages inside OSAC UI.
+The AI Grid Route serves the public plugin descriptor and remote JavaScript files through kube-auth-proxy. Setting
+`console.plugin.enabled` switches the BFF's single listener on port 8080 to plugin authentication;
+the chart exposes that port through the Service, not the Route. OSAC UI forwards
+`/api/plugin/ai-grid-provider-console/*` to the Service and adds the signed-in user's Keycloak
+access token. The BFF verifies the token against the configured issuer and allows data access only
+to OSAC `admin` users: group `admins` or realm role
+`cloud-provider-admin`, matching OSAC UI's role mapping. With plugin mode disabled, the same BFF
+listener uses kube-auth-proxy and the `ai-grid-provider-admin` SSAR check described above.
+Monitoring uses the same `console.perses` configuration in either mode. In plugin mode, configure
+Perses to accept the OSAC user's access token and restrict the project and global datasources to
+trusted destinations.
+
+Enable plugin mode with the OSAC UI issuer and client ID (usually `osac-ui`). If
+the issuer uses a private CA, set a ConfigMap in the release namespace containing its certificate:
+
+```yaml
+console:
+  plugin:
+    enabled: true
+    oidcIssuerUrl: https://keycloak.example.com/realms/osac
+    oidcClientId: osac-ui
+    caBundleConfigMapName: keycloak-ca
+    caBundleKey: ca.crt
+```
+
+Configure the OSAC BFF with the AI Grid Route followed by
+`/plugins/ai-grid-provider-console/` and the Service URL for its API upstream.
+The plugin descriptor, federation manifest, and build assets are served under
+that path:
+
+```yaml
+plugins:
+  - id: ai-grid-provider-console
+    url: https://ai-grid.example.com/plugins/ai-grid-provider-console/
+    backend:
+      url: http://ai-grid-provider-console.<namespace>.svc:8080
+```
+
+OSAC admins can open the AI grid section and inspect the fleet map and cluster inventory.
+OSAC manages tenants under Administration > Tenants. Overview loads map settings when opened and uses the bundled land outline when
+no tile server is configured. Grid clusters shows membership, readiness, and capacity. The plugin
+checks the OSAC admin role before rendering its pages, and the BFF authorizes API requests separately.
+
+### Install on an OSAC dev cluster
+
+Use the kubeconfig for the ACM hub and an OSAC UI build that includes plugin support
+([OSAC #2752](https://github.com/osac-project/osac/pull/2752), commit `24b3e5bd` or later).
+For Monitoring, use a host build with the CSP follow-up. The host must allow
+stylesheets and fonts from configured plugin origins and publish a per-document
+`csp-nonce` meta tag matching the nonce in its `style-src` policy. The proxy and browser need to reach and trust the
+AI Grid Route. The proxy also needs network access to the AI Grid Service.
+
+For a hub behind a lab bastion, verify the bastion's SSH host key and confirm you can
+sign in with an approved bastion account. OpenShift credentials such as `kubeadmin`
+apply to the cluster API. Run the cluster commands from the bastion with the hub
+kubeconfig, then check the selected cluster before applying any values.
+
+```sh
+oc whoami
+oc whoami --show-server
+helm list -A
+```
+
+1. From the console checkout, build and push a plugin image with a tag unique to the rollout.
+
+   ```sh
+   make image IMAGE="$AI_GRID_IMAGE" TAG="$AI_GRID_TAG" FRONTEND_BUILD=plugin
+   make push IMAGE="$AI_GRID_IMAGE" TAG="$AI_GRID_TAG"
+   ```
+
+2. Set the chart values using the OSAC UI's actual Keycloak issuer and client ID.
+   If the issuer uses a private CA, provide its PEM bundle via
+   `console.plugin.caBundleConfigMapName` and `console.plugin.caBundleKey`. For an
+   existing Helm release, update its owning values and set the console image to the tag
+   built above. This changes the console listener to plugin mode, so coordinate any
+   existing standalone use. For a fresh release, use the
+   [cluster deployment setup](../../docs/dev-setup.md#deploy-to-a-cluster) to create the
+   OpenShift OAuth and backend secrets. Add the plugin values via
+   `HELM_ARGS="-f /path/to/ai-grid-plugin-values.yaml"` on `make deploy`.
+
+   ```yaml
+   console:
+     plugin:
+       enabled: true
+       oidcIssuerUrl: https://keycloak.example.com/realms/osac
+       oidcClientId: osac-ui
+   ```
+
+3. Add the following entry to the OSAC UI Helm release's `plugins` values. Preserve
+   existing entries. Substitute the actual Route hostname and AI Grid namespace.
+   The current AI Grid Service exposes its plugin API over HTTP on port 8080, so the
+   OSAC UI proxy Deployment needs `PLUGINS_INSECURE=1` for this controlled dev setup.
+   Set it in the Deployment configuration before adding the plugin. On a disposable
+   Helm-managed OSAC UI installation, you can set it on the existing Deployment.
+
+   ```sh
+   oc -n "$OSAC_NAMESPACE" set env deployment/osac-ui --containers=osac-ui PLUGINS_INSECURE=1
+   ```
+
+   Apply the OSAC UI values using the same installation mechanism that owns the release.
+
+   ```yaml
+   plugins:
+     - id: ai-grid-provider-console
+       url: https://ai-grid.example.com/plugins/ai-grid-provider-console/
+       backend:
+         url: http://ai-grid-provider-console.ai-grid.svc:8080
+   ```
+
+4. Wait for both Deployments to be ready. From a browser that can access the OSAC
+   Route, verify that `/api/plugins` lists AI Grid. The configured plugin base URL should serve
+   `osac-plugin.json` and `mf-manifest.json` without a login redirect. Sign in to
+   OSAC as a Cloud Provider Admin and open AI grid > Overview and Models. Sign in
+   with a tenant-only account and verify AI grid is absent from navigation and its
+   direct Models URL is denied.
+
+The deployed image uses the pinned AI Grid backend. Try the
+[draft OSAC Models integration in local development](../../docs/dev-setup.md#opt-in-to-draft-fulfillment-models).
+
 ## Images
 
 Each image is `repository:tag`, `repository@digest`, or `repository:tag@digest` when both are set.
@@ -220,7 +342,7 @@ console:
         label: CPU only
         description: For x86_64 clusters without GPUs.
         image: registry.redhat.io/rhaii/vllm-cpu-rhel9@sha256:0ec0f5ff9a5ff263f58db0cfb19e3d7eef24b94c2d8629fe5145f5a8747e28c9
-        imageName: vLLM CPU 0.18.0 (OpenShift AI 3.6)  # shown in the wizard; bump it with the digest
+        imageName: vLLM CPU 0.18.0 (OpenShift AI 3.6) # shown in the wizard; bump it with the digest
         env: { VLLM_CPU_KVCACHE_SPACE: "4", OMP_NUM_THREADS: "4" }
         defaults: { cpu: "4", memory: 8Gi }
 ```

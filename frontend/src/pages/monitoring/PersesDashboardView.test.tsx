@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import type { DashboardResource } from '@perses-dev/client';
 import type { VariableDefinition } from '@perses-dev/spec';
 import { BackendProvider } from '../../api/connect/BackendProvider';
@@ -10,6 +10,7 @@ import { fakeClients, type FakeBackend } from '../../api/connect/testing';
 import { CHANNEL } from './clusterDetails';
 import { ORGANIZATION_VARIABLE } from './organizationVariable';
 import PersesDashboardView from './PersesDashboardView';
+import { RelayDatasourceApi } from './persesDatasourceApi';
 
 const organizationVariable = {
   kind: 'ListVariable',
@@ -53,7 +54,11 @@ const renderView = (board: DashboardResource, backend: FakeBackend) =>
   render(
     <MemoryRouter initialEntries={['/monitoring']}>
       <BackendProvider transport={fakeClients(backend).transport} checkSession={vi.fn()}>
-        <PersesDashboardView dashboard={board} />
+        <PersesDashboardView
+          dashboard={board}
+          datasourceApi={new RelayDatasourceApi()}
+          queryClient={new QueryClient()}
+        />
       </BackendProvider>
     </MemoryRouter>,
   );

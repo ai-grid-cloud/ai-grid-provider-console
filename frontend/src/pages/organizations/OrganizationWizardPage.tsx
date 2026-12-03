@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { Link, useParams } from 'react-router-dom';
+import { organizationDetailsPath, useOrganizationListPath } from './organizationPaths';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { OrganizationFormWizard } from './OrganizationFormWizard';
 import { organizationNotFound } from './organizationNotFound';
@@ -11,6 +12,7 @@ import { useOrganization } from './useOrganizations';
 /** Create at /organizations/create, edit at /organizations/:id/edit: the same wizard. */
 export const OrganizationWizardPage: React.FC = () => {
   const { id } = useParams();
+  const listPath = useOrganizationListPath();
   const { data, loaded, fresh, error, refresh } = useOrganization(id);
   // The first answer read on this page stays the form's: Save sends its version, so a later answer
   // (a refetch on window focus) mustn't replace it underneath the user, and an answer the cache
@@ -37,11 +39,11 @@ export const OrganizationWizardPage: React.FC = () => {
       breadcrumb={
         <Breadcrumb>
           <BreadcrumbItem>
-            <Link to="/organizations">Organizations</Link>
+            <Link to={listPath}>Organizations</Link>
           </BreadcrumbItem>
           {id && (
             <BreadcrumbItem>
-              <Link to={`/organizations/${encodeURIComponent(id)}`}>{name}</Link>
+              <Link to={organizationDetailsPath(listPath, id)}>{name}</Link>
             </BreadcrumbItem>
           )}
           <BreadcrumbItem isActive>{title}</BreadcrumbItem>
@@ -54,7 +56,7 @@ export const OrganizationWizardPage: React.FC = () => {
       subject="Organizations"
       object="organization"
       loadingLabel="Loading organization"
-      notFound={id === undefined ? undefined : organizationNotFound(id)}
+      notFound={id === undefined ? undefined : organizationNotFound(id, listPath)}
       isWizard
     >
       {(id === undefined || organization) && (

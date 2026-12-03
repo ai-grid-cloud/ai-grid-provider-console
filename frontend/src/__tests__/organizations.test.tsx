@@ -183,7 +183,7 @@ it('onboards organization details then IdP, saves only after review and orders n
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(screen.getByRole('button', { name: 'Create organization' }));
   const table = await screen.findByTestId('organizations-table');
-  expect(table).toHaveTextContent('Tenant 1 SSO');
+  expect(await within(table).findByText('Tenant 1 SSO')).toBeVisible();
   expect(table).toHaveTextContent('tenant1.example.com');
   expect(await screen.findByText('Organization tenant1 created')).toBeVisible();
   const [sent] = tenantsOf(service).sent('create');
@@ -518,6 +518,33 @@ it.each(['', '/edit'])('offers Retry when an organization fails to load: %s', as
   } else {
     expect(screen.getByRole('heading', { level: 1, name: new RegExp(first.name) })).toBeVisible();
   }
+});
+
+it('keeps the table structure through initial loading and leaves rows visible during refresh', async () => {
+  const service = new MockConsoleService();
+  const first = deferred<void>();
+  tenantsOf(service).before.list = () => first.promise;
+  const user = userEvent.setup();
+  renderAt('/organizations', service);
+
+  const table = await screen.findByRole('grid', { name: 'Organizations' });
+  expect(screen.getByRole('status')).toHaveTextContent('Loading organizations');
+  const headers = within(table).getAllByRole('columnheader');
+  expect(headers).toHaveLength(4);
+  expect(table.querySelector('tbody tr[aria-hidden="true"]')).toHaveProperty('cells.length', headers.length);
+
+  await act(async () => first.resolve());
+  const rowLink = await within(table).findByRole('link', { name: 'initech-labs' });
+  expect(within(table).getAllByRole('columnheader')).toEqual(headers);
+
+  const next = deferred<void>();
+  tenantsOf(service).before.list = () => next.promise;
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(rowLink).toBeVisible();
+  expect(screen.getByRole('progressbar', { name: 'Refreshing' })).toBeVisible();
+  expect(table.querySelector('tbody tr[aria-hidden="true"]')).toBeNull();
+  await act(async () => next.resolve());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
 });
 
 it('keeps the list under a warning when a reload fails', async () => {

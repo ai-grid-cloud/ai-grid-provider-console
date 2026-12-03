@@ -6,10 +6,12 @@
 // "No results found" view when the filter matches nothing. Each row is its own Tbody, so its
 // groups or models can expand under it.
 import { useMemo, useState } from 'react';
-import { Table, Tbody, Th, Thead, Tr } from '@patternfly/react-table';
+import { Skeleton } from '@patternfly/react-core';
+import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import type { ModelView } from '../../models/modelView';
 import type { Subscription } from '../../../gen/ai_grid/v1/subscription_type_pb';
 import { PaginatedTable } from '../../../components/PaginatedTable';
+import { TableSkeletonRows } from '../../../components/TableSkeletonRows';
 import { TableEmptyRow } from '../../../components/TableEmptyRow';
 import { subscriptionsColumns } from './columns';
 import type { ModelsState } from './ExpandedModelsPanel';
@@ -18,6 +20,7 @@ import { SubscriptionTableRow } from './SubscriptionTableRow';
 
 type Props = {
   subscriptions: Subscription[];
+  isLoading: boolean;
   /** A subscription's organization: its name, its id while unknown, or missing (organizationRefOf). */
   organizationOf: (subscription: Subscription) => OrganizationRef;
   /** The models, for the rows' models expansion, and whether they have loaded. */
@@ -31,6 +34,7 @@ type Props = {
 
 export const SubscriptionsTable: React.FC<Props> = ({
   subscriptions,
+  isLoading,
   organizationOf,
   models,
   modelsState,
@@ -48,7 +52,7 @@ export const SubscriptionsTable: React.FC<Props> = ({
 
   return (
     <>
-      <PaginatedTable rows={sorted} toolbar={toolbarContent} clearAllFilters={onClearFilters}>
+      <PaginatedTable rows={sorted} isLoading={isLoading} toolbar={toolbarContent} clearAllFilters={onClearFilters}>
         {(pageRows) => (
           <Table aria-label="Subscriptions" data-testid="subscriptions-table">
             <Thead>
@@ -70,7 +74,22 @@ export const SubscriptionsTable: React.FC<Props> = ({
                 {canWrite && <Th screenReaderText="Actions" />}
               </Tr>
             </Thead>
-            {sorted.length ? (
+            {isLoading ? (
+              <Tbody>
+                <TableSkeletonRows>
+                  {columns.map(({ label }) => (
+                    <Td key={label} dataLabel={label}>
+                      <Skeleton fontSize="md" width="75%" />
+                    </Td>
+                  ))}
+                  {canWrite && (
+                    <Td isActionCell>
+                      <Skeleton shape="circle" width="1rem" />
+                    </Td>
+                  )}
+                </TableSkeletonRows>
+              </Tbody>
+            ) : sorted.length ? (
               pageRows.map((subscription) => (
                 <SubscriptionTableRow
                   key={subscription.id}

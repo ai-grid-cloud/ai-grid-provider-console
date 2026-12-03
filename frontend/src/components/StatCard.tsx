@@ -1,10 +1,10 @@
-import { Card, CardBody, CardTitle, Flex, Icon } from '@patternfly/react-core';
+import { Card, CardBody, CardTitle, Flex, Icon, Skeleton } from '@patternfly/react-core';
 import { ExclamationTriangleIcon } from '@patternfly/react-icons';
 import { HelpPopover } from './HelpPopover';
 
 type Props = {
   label: string;
-  value: string;
+  value: string | null;
   /** Beside the value, such as "%". */
   unit?: string;
   /** A word after the value, such as "Ready" after "2/3". */
@@ -23,10 +23,14 @@ export const StatCard: React.FC<Props> = ({ label, value, unit, detail, warning,
     </CardTitle>
     <CardBody>
       <Flex alignItems={{ default: 'alignItemsBaseline' }} spaceItems={{ default: 'spaceItemsSm' }}>
-        <span className="pf-v6-u-font-size-2xl pf-v6-u-font-weight-bold">
-          {value}
-          {unit && <span className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle"> {unit}</span>}
-        </span>
+        {value === null ? (
+          <Skeleton aria-hidden="true" fontSize="2xl" width="3rem" />
+        ) : (
+          <span className="pf-v6-u-font-size-2xl pf-v6-u-font-weight-bold">
+            {value}
+            {unit && <span className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle"> {unit}</span>}
+          </span>
+        )}
         {detail && <span className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle">{detail}</span>}
         {warning && (
           <Icon status="warning">

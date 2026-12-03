@@ -1,9 +1,11 @@
-import { Fragment, lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { ConsoleService } from './api/ConsoleService';
+import { ByParams } from './components/ByParams';
 import { NotFoundPage } from './components/NotFoundPage';
 import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { PageLoading } from './components/PageLoading';
+import { OrganizationRoutes } from './pages/organizations/OrganizationRoutes';
 // Every page loads when it is first opened, so the first download is the shell alone: the landing
 // page (/ goes to /ai-grid, the map) brings Leaflet, which no other page needs.
 const ClustersPage = lazy(() => import('./pages/clusters/ClustersPage').then((m) => ({ default: m.ClustersPage })));
@@ -21,15 +23,6 @@ const ModelDetailsPage = lazy(() =>
 const ModelEditPage = lazy(() => import('./pages/models/ModelEditPage').then((m) => ({ default: m.ModelEditPage })));
 const ModelWizard = lazy(() => import('./pages/models/ModelWizard').then((m) => ({ default: m.ModelWizard })));
 const ModelsPage = lazy(() => import('./pages/models/ModelsPage').then((m) => ({ default: m.ModelsPage })));
-const OrganizationDetailsPage = lazy(() =>
-  import('./pages/organizations/OrganizationDetailsPage').then((m) => ({ default: m.OrganizationDetailsPage })),
-);
-const OrganizationListPage = lazy(() =>
-  import('./pages/organizations/OrganizationListPage').then((m) => ({ default: m.OrganizationListPage })),
-);
-const OrganizationWizardPage = lazy(() =>
-  import('./pages/organizations/OrganizationWizardPage').then((m) => ({ default: m.OrganizationWizardPage })),
-);
 const CreateSubscriptionPage = lazy(() =>
   import('./pages/subscriptions/CreateSubscriptionPage').then((m) => ({ default: m.CreateSubscriptionPage })),
 );
@@ -44,11 +37,6 @@ const ViewSubscriptionPage = lazy(() =>
 );
 
 type Props = { service: ConsoleService };
-
-/** Mounts its page afresh for each record, so another :id loads that record and resets its form. */
-const ByParams: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <Fragment key={Object.values(useParams()).join('/')}>{children}</Fragment>
-);
 
 // Ported from krisv/ai-grid-cloud-provider-poc src/app/App.tsx at 62319b8.
 export const AppRoutes: React.FC<Props> = ({ service }) => (
@@ -73,24 +61,7 @@ const Pages: React.FC<Props> = ({ service }) => (
         </ByParams>
       }
     />
-    <Route path="/organizations" element={<OrganizationListPage />} />
-    <Route path="/organizations/create" element={<OrganizationWizardPage />} />
-    <Route
-      path="/organizations/:id"
-      element={
-        <ByParams>
-          <OrganizationDetailsPage />
-        </ByParams>
-      }
-    />
-    <Route
-      path="/organizations/:id/edit"
-      element={
-        <ByParams>
-          <OrganizationWizardPage />
-        </ByParams>
-      }
-    />
+    <Route path="/organizations/*" element={<OrganizationRoutes fallback={<NotFoundPage />} />} />
     <Route path="/models" element={<ModelsPage />} />
     <Route path="/models/deploy" element={<ModelWizard />} />
     <Route

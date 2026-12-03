@@ -9,13 +9,13 @@ export type GovernanceSection = 'subscriptions';
 
 export const getSectionUrl = (section: GovernanceSection): string => `/${section}`;
 
-export const getSubscriptionViewUrl = (name: string): string =>
-  `${getSectionUrl('subscriptions')}/view/${encodeURIComponent(name)}`;
+export const getSubscriptionViewUrl = (name: string, listPath = getSectionUrl('subscriptions')): string =>
+  `${listPath}/view/${encodeURIComponent(name)}`;
 
-export const getSubscriptionEditUrl = (name: string): string =>
-  `${getSectionUrl('subscriptions')}/edit/${encodeURIComponent(name)}`;
+export const getSubscriptionEditUrl = (name: string, listPath = getSectionUrl('subscriptions')): string =>
+  `${listPath}/edit/${encodeURIComponent(name)}`;
 
-export const getSubscriptionCreateUrl = (): string => `${getSectionUrl('subscriptions')}/create`;
+export const getSubscriptionCreateUrl = (listPath = getSectionUrl('subscriptions')): string => `${listPath}/create`;
 
 /** A same-origin path from router state's returnTo, or undefined. */
 export const getReturnToFromState = (state: unknown): string | undefined => {
@@ -29,8 +29,7 @@ export const getReturnToFromState = (state: unknown): string | undefined => {
   return undefined;
 };
 
-export const getBackUrl = (state: unknown, section: GovernanceSection): string =>
-  getReturnToFromState(state) ?? getSectionUrl(section);
+export const getBackUrl = (state: unknown, listPath: string): string => getReturnToFromState(state) ?? listPath;
 
 /** What a subscription page says when there is no such subscription; the way back is `listPath`. */
 export const subscriptionNotFound = (name: string, listPath: string): NotFound => ({

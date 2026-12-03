@@ -13,6 +13,7 @@ import { PageStateSection } from '../../components/states/PageStateSection';
 import { useConsoleSession } from '../../context/useConsoleSession';
 import type { Subscription } from '../../gen/ai_grid/v1/subscription_type_pb';
 import { getBackUrl, getSubscriptionEditUrl, subscriptionNotFound } from '../../utilities/maasGovernanceNavigation';
+import { useCatalogPages } from '../catalogPages';
 import { useDeleteSubscription } from './hooks/useDeleteSubscription';
 import { PhaseLabel } from './Phase/PhaseLabel';
 import {
@@ -36,6 +37,7 @@ type ActionsProps = { subscription: Subscription; returnTo: string };
 
 const SubscriptionActions: React.FC<ActionsProps> = ({ subscription, returnTo }) => {
   const navigate = useNavigate();
+  const { subscriptionsPath } = useCatalogPages();
   const [confirmDelete, deleteDialog] = useDeleteSubscription({
     onDeleted: () => void navigate(returnTo),
   });
@@ -50,7 +52,8 @@ const SubscriptionActions: React.FC<ActionsProps> = ({ subscription, returnTo })
           {
             key: 'edit',
             label: 'Edit',
-            onClick: () => navigate(getSubscriptionEditUrl(subscription.id), { state: { returnTo } }),
+            onClick: () =>
+              navigate(getSubscriptionEditUrl(subscription.id, subscriptionsPath), { state: { returnTo } }),
             isDisabled: deleting,
           },
           { isSpacer: true },
@@ -74,10 +77,11 @@ export const ViewSubscriptionPage: React.FC = () => {
   const { data: info, loaded, error, refresh } = useSubscription(id, { poll: true });
   const { data: organizations, known: organizationsKnown } = useOrganizations();
   const { user } = useConsoleSession();
+  const { subscriptionsPath } = useCatalogPages();
   const canWrite = !!user?.isProviderAdmin;
   const subscription = info?.object;
   const title = subscription ? displayNameOf(subscription) : id;
-  const backUrl = getBackUrl(location.state, 'subscriptions');
+  const backUrl = getBackUrl(location.state, subscriptionsPath);
   const ready = readyConditionOf(subscription?.status?.conditions);
   const organization = subscription ? organizationRefOf(subscription, organizations, organizationsKnown) : undefined;
 

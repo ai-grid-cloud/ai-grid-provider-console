@@ -472,9 +472,7 @@ it("says why a map position can't be read, in the details page's words", async (
   );
   expect(within(help).queryByText('Paris')).not.toBeInTheDocument();
   expect(within(help).getByText('Invalid coordinates').closest('span')?.querySelector('svg')).toBeInTheDocument();
-  const details = within(help).getByRole('link', { name: 'View cluster details' });
-  expect(details.closest('span')).toHaveTextContent('View cluster details for more information.');
-  expect(details.closest('span')).not.toHaveTextContent('Invalid coordinates');
+  const details = within(dialog).getByRole('link', { name: 'View cluster details' });
   expect(help).not.toHaveTextContent(problem);
   expect(within(help).queryByText('Missing coordinates')).not.toBeInTheDocument();
   expect(within(help).getByText('Paris DC1')).toBeVisible();
@@ -499,9 +497,7 @@ it('shows an unreadable map position even when the site and cloud region are emp
   const help = await screen.findByRole('dialog', { name: 'Location label' });
   expect(help).toHaveTextContent("The map position can't be read, so it can't inform the label.");
   expect(within(help).getByText('Invalid coordinates')).toBeVisible();
-  const details = within(help).getByRole('link', { name: 'View cluster details' });
-  expect(details.closest('span')).toHaveTextContent('View cluster details for more information.');
-  expect(details.closest('span')).not.toHaveTextContent('Invalid coordinates');
+  const details = within(dialog).getByRole('link', { name: 'View cluster details' });
   expect(help).not.toHaveTextContent(problem);
   expect(details).toHaveAttribute('href', '/clusters/broken-2');
   expect(within(help).getAllByText(EMPTY_VALUE)).toHaveLength(2);

@@ -30,6 +30,7 @@ import { statusLabelProps } from '../../utilities/status';
 import { EMPTY_VALUE } from '../../utilities/format';
 import type { AvailabilityView } from './modelStatusInfo';
 import { statusModalLayout } from './statusModalLayout';
+import { useCatalogPages } from '../catalogPages';
 import { modelPath } from './modelUtils';
 import { titleOf, type ModelView } from './modelView';
 
@@ -115,6 +116,7 @@ const AvailabilityModal: React.FC<Props & { onClose: () => void }> = ({
   onClose,
 }) => {
   const title = titleOf(model);
+  const { modelsPath, subscriptionsPath } = useCatalogPages();
   const modelsLink = availability.modelsLink && !onModelPage;
   return (
     <Modal {...statusModalLayout} isOpen onClose={onClose} aria-label={`${title} availability`}>
@@ -156,12 +158,16 @@ const AvailabilityModal: React.FC<Props & { onClose: () => void }> = ({
         <ModalFooter>
           <Flex gap={{ default: 'gapMd' }}>
             {availability.subscriptionsLink && (
-              <Button variant="link" isInline component={(props) => <Link {...props} to="/subscriptions" />}>
+              <Button variant="link" isInline component={(props) => <Link {...props} to={subscriptionsPath} />}>
                 Go to <strong>Subscriptions</strong>
               </Button>
             )}
             {modelsLink && (
-              <Button variant="link" isInline component={(props) => <Link {...props} to={modelPath(model)} />}>
+              <Button
+                variant="link"
+                isInline
+                component={(props) => <Link {...props} to={modelPath(model, modelsPath)} />}
+              >
                 View model details
               </Button>
             )}

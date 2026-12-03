@@ -1,7 +1,7 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Alert, AlertActionCloseButton, Stack, Tab, TabTitleText, Tabs } from '@patternfly/react-core';
 import { CubesIcon } from '@patternfly/react-icons';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { ConsoleService } from '../../api/ConsoleService';
 import { ServiceError } from '../../api/ConsoleService';
 import { dashboardTitle, monitoringLinkFor, monitoringTabs } from '../../api/monitoring';
@@ -12,10 +12,17 @@ import { PageStateSection } from '../../components/states/PageStateSection';
 import { useConsoleSession } from '../../context/useConsoleSession';
 import { PageLoading } from '../../components/PageLoading';
 import { useServiceData } from '../../hooks/useServiceData';
+import { RelayDatasourceApi } from './persesDatasourceApi';
+import { QueryClient } from '@tanstack/react-query';
 
-const PersesDashboardView = lazy(() => import('./PersesDashboardView'));
+const PersesDashboardView = lazy(() => {
+  const nonce = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content;
+  // Perses's snackbar stylesheet is initialized by goober when the dashboard module loads.
+  if (nonce) Object.assign(window, { __nonce__: nonce });
+  return import('./PersesDashboardView');
+});
 
-type Props = { service: ConsoleService };
+type Props = { service: ConsoleService; persesApiPrefix?: string };
 
 const description = 'View monitoring dashboards for the AI grid clusters.';
 
@@ -24,7 +31,11 @@ const description = 'View monitoring dashboards for the AI grid clusters.';
  * Perses relay"): one tab per `dashboard-*` PersesDashboard in the configured project, selected
  * with `?dashboard=`. The monitoring team writes the dashboards; the console only shows them.
  */
-const PersesMonitoring: React.FC<{ service: ConsoleService; project: string }> = ({ service, project }) => {
+const PersesMonitoring: React.FC<Props & { project: string }> = ({ service, project, persesApiPrefix }) => {
+  const datasourceApi = useMemo(() => new RelayDatasourceApi(Date.now, persesApiPrefix), [persesApiPrefix]);
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 0 } } }),
+  );
   const [dashboards, loaded, error, refresh] = useServiceData(() => service.listMonitoringDashboards(project), [], 0);
   // The relay's 401 may be Perses's own refusal (RelayedError), so it asks the console to check.
   const { checkSession } = useConsoleSession();
@@ -35,6 +46,7 @@ const PersesMonitoring: React.FC<{ service: ConsoleService; project: string }> =
   }, [error, checkSession]);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   // A link inside a dashboard to a page of another app (such as the OpenShift console's Perses
   // viewer, which ACM's dashboards link to), which would be this console's 404.
   const [unreachableLink, setUnreachableLink] = useState<string>();
@@ -99,13 +111,18 @@ const PersesMonitoring: React.FC<{ service: ConsoleService; project: string }> =
               return;
             }
             event.preventDefault();
-            const to = monitoringLinkFor(href, tabs, project);
+            const to = monitoringLinkFor(href, tabs, project, pathname);
             setUnreachableLink(to ? undefined : href);
             if (to) navigate(to);
           }}
         >
           <Suspense fallback={<PageLoading label="Loading dashboard" />}>
-            <PersesDashboardView key={selected.metadata.name} dashboard={selected} />
+            <PersesDashboardView
+              key={selected.metadata.name}
+              dashboard={selected}
+              datasourceApi={datasourceApi}
+              queryClient={queryClient}
+            />
           </Suspense>
         </div>
       </Stack>
@@ -148,7 +165,7 @@ const MonitoringNotConfigured: React.FC = () => (
 );
 
 /** /monitoring: the hub's Perses dashboards when the BFF relays to a Perses, else what turns them on. */
-export const MonitoringPage: React.FC<Props> = ({ service }) => {
+export const MonitoringPage: React.FC<Props> = ({ service, persesApiPrefix }) => {
   const [config, loaded, error, refresh] = useServiceData<ConsoleConfig | undefined>(
     () => service.getConfig(),
     undefined,
@@ -170,7 +187,9 @@ export const MonitoringPage: React.FC<Props> = ({ service }) => {
     );
   }
   if (config.monitoring.enabled) {
-    return <PersesMonitoring service={service} project={config.monitoring.persesProject} />;
+    return (
+      <PersesMonitoring service={service} project={config.monitoring.persesProject} persesApiPrefix={persesApiPrefix} />
+    );
   }
   return <MonitoringNotConfigured />;
 };

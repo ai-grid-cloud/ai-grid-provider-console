@@ -8,6 +8,7 @@ import { PageStateSection } from '../../components/states/PageStateSection';
 import { SectionEmptyState } from '../../components/states/SectionEmptyState';
 import { SimpleMenuActions } from '../../components/SimpleMenuActions';
 import { useConsoleSession } from '../../context/useConsoleSession';
+import { useCatalogPages } from '../catalogPages';
 import { modelNotFound, modelPath } from './modelUtils';
 import { ClusterLoadNote } from './ClusterLoadNote';
 import { ModelClustersTable } from './ModelClustersTable';
@@ -33,12 +34,14 @@ export const ModelDetailsPage: React.FC = () => {
   const clusterList = useClusterList();
   const clusters = clusterList.data;
   const { user, config } = useConsoleSession();
+  const { modelsPath, modelMapPath } = useCatalogPages();
+  const canWrite = !!user?.isProviderAdmin;
   // A 404 means the deployment is gone, even when an earlier answer is still held (PageStateSection
   // shows the not-found state then).
   const model = error instanceof ServiceError && error.status === 404 ? undefined : loadedModel;
   const [confirmDelete, deleteModal] = useDeleteModel({
     refresh: () => void refresh(),
-    onDeleted: () => navigate('/models'),
+    onDeleted: () => navigate(modelsPath),
   });
   const title = model ? titleOf(model) : id;
 
@@ -113,7 +116,9 @@ export const ModelDetailsPage: React.FC = () => {
             // one reports, the clusters the placement chose until then.
             <Stack hasGutter data-testid="model-clusters">
               <ModelClustersTable model={model} clusters={clusters} />
-              <Link to={`/ai-grid?model=${encodeURIComponent(model.id)}`}>View on the AI grid map</Link>
+              {modelMapPath && (
+                <Link to={`${modelMapPath}?model=${encodeURIComponent(model.id)}`}>View on the AI grid map</Link>
+              )}
             </Stack>
           ) : (
             <SectionEmptyState title="No clusters selected">
@@ -134,13 +139,13 @@ export const ModelDetailsPage: React.FC = () => {
         status={model && <ModelStatusLabel model={model} />}
         headerAction={
           model &&
-          user?.isProviderAdmin && (
+          canWrite && (
             <SimpleMenuActions
               toggleLabel="Actions"
               ariaLabel={`Actions for ${title}`}
               testId="model-actions"
               dropdownItems={[
-                { key: 'edit', label: 'Edit', onClick: () => navigate(`${modelPath(model)}/edit`) },
+                { key: 'edit', label: 'Edit', onClick: () => navigate(`${modelPath(model, modelsPath)}/edit`) },
                 { isSpacer: true },
                 { key: 'delete', label: 'Delete', isDanger: true, onClick: () => confirmDelete(model) },
               ]}
@@ -150,7 +155,7 @@ export const ModelDetailsPage: React.FC = () => {
         breadcrumb={
           <Breadcrumb>
             <BreadcrumbItem>
-              <Link to="/models">Models</Link>
+              <Link to={modelsPath}>Models</Link>
             </BreadcrumbItem>
             <BreadcrumbItem isActive>{title}</BreadcrumbItem>
           </Breadcrumb>
@@ -161,7 +166,7 @@ export const ModelDetailsPage: React.FC = () => {
         subject="Models"
         object="model"
         loadingLabel="Loading model"
-        notFound={modelNotFound(id)}
+        notFound={modelNotFound(id, modelsPath)}
       >
         {body()}
       </PageStateSection>

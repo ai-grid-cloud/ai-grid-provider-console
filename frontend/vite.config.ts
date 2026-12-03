@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type ProxyOptions } from 'vite';
+import { persesDevAliases } from './vite.perses';
 
 /**
  * Local development against a real cluster.
@@ -85,18 +86,7 @@ const toBff: ProxyOptions = {
 export default defineConfig(({ command, mode }) => ({
   plugins: [react()],
   resolve: {
-    // The dev server only: Perses 0.56 is "type": "module" and default-imports mdi-material-ui's icons by
-    // extensionless paths (mdi-material-ui/Circle), which are CommonJS files; mdi-material-ui has no
-    // "exports" map. Vite's dependency pre-bundling (esbuild) then follows Node's rules for an ES
-    // module importing CommonJS, and the default import becomes the whole module.exports object
-    // ({ __esModule, default }), so rendering a Perses icon fails ("Element type is invalid"). The
-    // same icons in mdi-material-ui/esm/ are ES modules. The production build (Rollup) and Vitest
-    // (which inlines @perses-dev below) honour __esModule and don't need this. Remove it once
-    // Perses imports the icons in a form ES modules can load.
-    alias:
-      command === 'serve' && mode !== 'test'
-        ? [{ find: /^mdi-material-ui\/(?!esm\/)(.+)$/, replacement: 'mdi-material-ui/esm/$1' }]
-        : [],
+    alias: command === 'serve' && mode !== 'test' ? persesDevAliases : [],
   },
   server: {
     port: Number(process.env.FRONTEND_PORT ?? 9000),

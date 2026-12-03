@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
+import { useCatalogPages } from '../catalogPages';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { getBackUrl, getSubscriptionViewUrl, subscriptionNotFound } from '../../utilities/maasGovernanceNavigation';
 import type { SubscriptionsGetResponse } from '../../gen/ai_grid/v1/subscriptions_service_pb';
@@ -14,9 +15,10 @@ import { modelIdsOf } from './subscriptionText';
 import { useModelsByIds, useSubscription } from './useSubscriptions';
 
 export const EditSubscriptionPage: React.FC = () => {
+  const { subscriptionsPath } = useCatalogPages();
   const { id = '' } = useParams<{ id: string }>();
   const { state } = useLocation();
-  const returnTo = getBackUrl(state, 'subscriptions');
+  const returnTo = getBackUrl(state, subscriptionsPath);
   const { data: loadedInfo, loaded: infoLoaded, error: infoError, refresh: reloadInfo } = useSubscription(id);
   // The first answer stays the form's: Save sends its version with lock, and the fields the form
   // doesn't edit as they were then, so a later answer (a refetch on window focus) mustn't replace
@@ -44,7 +46,9 @@ export const EditSubscriptionPage: React.FC = () => {
       breadcrumb={
         <Breadcrumb>
           <BreadcrumbItem render={() => <Link to={returnTo}>Subscriptions</Link>} />
-          <BreadcrumbItem render={() => <Link to={getSubscriptionViewUrl(id)}>{displayName}</Link>} />
+          <BreadcrumbItem
+            render={() => <Link to={getSubscriptionViewUrl(id, subscriptionsPath)}>{displayName}</Link>}
+          />
           <BreadcrumbItem isActive>Edit</BreadcrumbItem>
         </Breadcrumb>
       }
@@ -54,7 +58,7 @@ export const EditSubscriptionPage: React.FC = () => {
       object="subscription"
       loadingLabel="Loading subscription"
       hasBodyWrapper={false}
-      notFound={subscriptionNotFound(id, returnTo)}
+      notFound={subscriptionNotFound(id, subscriptionsPath)}
       onRetry={() => {
         void reloadInfo();
         void reloadModels();

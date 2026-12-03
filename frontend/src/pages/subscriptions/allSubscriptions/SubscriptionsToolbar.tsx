@@ -12,6 +12,7 @@ import {
   Button,
   MenuToggle,
   SearchInput,
+  Skeleton,
   Select,
   SelectList,
   SelectOption,
@@ -23,6 +24,7 @@ import {
 import { FilterIcon } from '@patternfly/react-icons';
 import { RefreshButton } from '../../../components/RefreshButton';
 import { TOOLBAR_FIELD_WIDTHS } from '../../../components/toolbarField';
+import { useCatalogPages } from '../../catalogPages';
 import { getSubscriptionCreateUrl } from '../../../utilities/maasGovernanceNavigation';
 import type { SubscriptionsFilterDataType } from './const';
 import { SubscriptionsFilterOptions, subscriptionsFilterOptions } from './const';
@@ -33,6 +35,8 @@ type Props = {
   /** Shows Create subscription. */
   canWrite: boolean;
   onRefresh: () => void;
+  isLoading: boolean;
+  isRefreshing: boolean;
 };
 
 const attributes = Object.values(SubscriptionsFilterOptions);
@@ -41,7 +45,15 @@ const attributes = Object.values(SubscriptionsFilterOptions);
  * The subscriptions list's toolbar items: the filters, Create subscription and Refresh. The toolbar's own
  * Clear all filters (PaginatedTable's clearAllFilters) follows the filters' labels.
  */
-export const SubscriptionsToolbar: React.FC<Props> = ({ filterData, onFilterUpdate, canWrite, onRefresh }) => {
+export const SubscriptionsToolbar: React.FC<Props> = ({
+  filterData,
+  onFilterUpdate,
+  canWrite,
+  onRefresh,
+  isLoading,
+  isRefreshing,
+}) => {
+  const { subscriptionsPath } = useCatalogPages();
   const [attribute, setAttribute] = useState(SubscriptionsFilterOptions.keyword);
   const [menuOpen, setMenuOpen] = useState(false);
   return (
@@ -112,17 +124,21 @@ export const SubscriptionsToolbar: React.FC<Props> = ({ filterData, onFilterUpda
       </ToolbarToggleGroup>
       {canWrite && (
         <ToolbarItem>
-          <Button
-            variant="primary"
-            component={(props) => <Link {...props} to={getSubscriptionCreateUrl()} />}
-            data-testid="create-subscription-button"
-          >
-            Create subscription
-          </Button>
+          {isLoading ? (
+            <Skeleton aria-hidden="true" width="10rem" height="2.25rem" />
+          ) : (
+            <Button
+              variant="primary"
+              component={(props) => <Link {...props} to={getSubscriptionCreateUrl(subscriptionsPath)} />}
+              data-testid="create-subscription-button"
+            >
+              Create subscription
+            </Button>
+          )}
         </ToolbarItem>
       )}
       <ToolbarItem>
-        <RefreshButton onRefresh={onRefresh} />
+        <RefreshButton onRefresh={onRefresh} isDisabled={isLoading} isRefreshing={isRefreshing} />
       </ToolbarItem>
     </>
   );

@@ -15,6 +15,7 @@ import type { Subscription } from '../../../gen/ai_grid/v1/subscription_type_pb'
 import { PhaseLabel } from '../Phase/PhaseLabel';
 import { SimpleMenuActions } from '../../../components/SimpleMenuActions';
 import { TableRowTitleDescription } from '../../../components/TableRowTitleDescription';
+import { useCatalogPages } from '../../catalogPages';
 import { getSubscriptionEditUrl, getSubscriptionViewUrl } from '../../../utilities/maasGovernanceNavigation';
 import { EMPTY_VALUE } from '../../../utilities/format';
 import {
@@ -55,6 +56,7 @@ export const SubscriptionTableRow: React.FC<Props> = ({
   onDelete,
 }) => {
   const navigate = useNavigate();
+  const { subscriptionsPath } = useCatalogPages();
   const [expanded, setExpanded] = useState<Panel>();
   const groups = groupsOf(subscription);
   const modelRefs = modelRefsOf(subscription);
@@ -105,7 +107,7 @@ export const SubscriptionTableRow: React.FC<Props> = ({
                 <span data-testid="subscription-name">{title}</span>
               ) : (
                 <Tooltip content={`Resource name: ${subscription.id}`}>
-                  <Link to={getSubscriptionViewUrl(subscription.id)}>{title}</Link>
+                  <Link to={getSubscriptionViewUrl(subscription.id, subscriptionsPath)}>{title}</Link>
                 </Tooltip>
               )
             }
@@ -136,13 +138,13 @@ export const SubscriptionTableRow: React.FC<Props> = ({
                 {
                   key: 'view',
                   label: 'View details',
-                  onClick: () => navigate(getSubscriptionViewUrl(subscription.id)),
+                  onClick: () => navigate(getSubscriptionViewUrl(subscription.id, subscriptionsPath)),
                 },
                 {
                   key: 'edit',
                   label: 'Edit',
                   disabledReason: deletingReason,
-                  onClick: () => navigate(getSubscriptionEditUrl(subscription.id)),
+                  onClick: () => navigate(getSubscriptionEditUrl(subscription.id, subscriptionsPath)),
                 },
                 { isSpacer: true },
                 {

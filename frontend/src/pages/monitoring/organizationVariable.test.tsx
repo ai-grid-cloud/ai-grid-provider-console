@@ -196,7 +196,11 @@ const renderView = (board: DashboardResource, backend: FakeBackend, url = '/moni
   render(
     <MemoryRouter initialEntries={[url]}>
       <BackendProvider transport={fakeClients(backend).transport} checkSession={vi.fn()}>
-        <PersesDashboardView dashboard={board} />
+        <PersesDashboardView
+          dashboard={board}
+          datasourceApi={new RelayDatasourceApi()}
+          queryClient={new QueryClient()}
+        />
         <Url />
       </BackendProvider>
     </MemoryRouter>,

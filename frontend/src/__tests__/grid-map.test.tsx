@@ -2,7 +2,7 @@
 // The PoC's demo clusters become the console's fixture clusters: demo-new-york is site2 and
 // demo-brussels is site3, whose placement location is its name. The real-Leaflet cases are in
 // GridFleetMap.test.tsx, because this file mocks the map (A31).
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import type { NavigateFunction } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +15,9 @@ import { MockConsoleService } from '../api/MockConsoleService';
 import { tileLayerConfig } from '../pages/grid/tiles';
 import { toManagedCluster } from './connectClusters';
 import { modelsOf } from './connectModels';
-import { renderAt } from './render';
+import { GridFleetSkeleton } from '../pages/grid/GridFleetSkeleton';
+import { GridPage } from '../pages/grid/GridPage';
+import { deferred, renderAt } from './render';
 // The routes load these pages lazily; loaded here, their import does not run inside a test's findBy.
 import '../pages/grid/AiGridPage';
 import '../pages/clusters/ClusterDetailsPage';
@@ -40,6 +42,42 @@ vi.mock('../pages/grid/GridFleetMap', () => ({
     </div>
   ),
 }));
+
+it('reserves the Overview summary, map and drawer during loading and keeps data visible during refresh', async () => {
+  const reload = deferred<void>();
+  const refresh = vi.fn(() => reload.promise);
+  const overview = (loaded: boolean) => (
+    <MemoryRouter>
+      <GridPage
+        title="Overview"
+        map={{ loaded, clusters: loaded ? [new MockConsoleService().clusters[1]] : undefined, refresh }}
+        loadingContent={<GridFleetSkeleton />}
+        nextPage={{ to: '/clusters', label: 'View Grid clusters' }}
+      />
+    </MemoryRouter>
+  );
+  const user = userEvent.setup();
+  const view = render(overview(false));
+
+  expect(screen.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading AI grid');
+  const summary = screen.getByRole('region', { name: 'AI grid summary' });
+  expect(within(summary).getByText('Cluster details')).toBeVisible();
+  expect(within(summary).getByText('Sites')).toBeVisible();
+  const map = screen.getByRole('region', { name: 'AI grid map and drawer' });
+  expect(within(map).getByRole('heading', { name: 'Clusters' })).toBeVisible();
+
+  view.rerender(overview(true));
+  const pin = within(screen.getByRole('region', { name: 'AI grid map and drawer' })).getByRole('button', {
+    name: /^Map pin /,
+  });
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(pin).toBeVisible();
+  expect(screen.getByRole('progressbar', { name: 'Refreshing' })).toBeVisible();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  await act(async () => reload.resolve());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+});
 
 it('uses the reference map-and-drawer layout and opens cluster details from a pin', async () => {
   const service = new MockConsoleService();

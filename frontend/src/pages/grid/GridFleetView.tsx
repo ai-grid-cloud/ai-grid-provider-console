@@ -11,12 +11,6 @@ import {
   CardBody,
   CardHeader,
   CardTitle,
-  Drawer,
-  DrawerContent,
-  DrawerContentBody,
-  DrawerHead,
-  DrawerPanelBody,
-  DrawerPanelContent,
   Flex,
   FlexItem,
   Grid,
@@ -36,6 +30,7 @@ import { AngleLeftIcon, InfoCircleIcon } from '@patternfly/react-icons';
 import { Link, useSearchParams } from 'react-router-dom';
 import { titleOf, type ModelView } from '../models/modelView';
 import { ModelStatusLabel } from '../models/ModelStatus';
+import { clusterDetailsPath, useClusterPages } from '../clusters/clusterPages';
 import type { ClusterView } from '../clusters/clusterView';
 import { DetailsList } from '../../components/DetailsList';
 import { DetailsSection } from '../../components/DetailsSection';
@@ -47,7 +42,7 @@ import { NoResultsState } from '../../components/states/NoResultsState';
 import { modelPath } from '../models/modelUtils';
 import { GridFleetMap } from './GridFleetMap';
 import type { TileLayerConfig } from './tiles';
-import './grid-fleet.css';
+import { GridFleetLayout } from './GridFleetLayout';
 import { runtimeImageText } from '../models/modelHardware';
 import { MapPositionAbout } from '../clusters/PositionHelp';
 
@@ -63,7 +58,7 @@ type Selection = { kind: 'cluster' | 'model'; name: string };
 
 type Props = {
   clusters: FleetCluster[];
-  models: ModelView[];
+  models?: ModelView[];
   modelsError?: string;
   tiles: TileLayerConfig | null | undefined;
 };
@@ -200,10 +195,14 @@ const ClusterCountsCard: React.FC<{ clusters: FleetCluster[]; notShown: FleetClu
 );
 
 export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, tiles }) => {
+  const { listPath } = useClusterPages();
+  const hasModelInventory = models !== undefined;
+  const modelData = models ?? [];
   const [params, setParams] = useSearchParams();
   // The URL is the drawer's state: a link or a reload opens the same thing, closing it clears the
   // URL, and navigating to plain /ai-grid (the nav link) closes it.
-  const selection = selectionFrom(params);
+  const requestedSelection = selectionFrom(params);
+  const selection = requestedSelection?.kind === 'model' && !hasModelInventory ? null : requestedSelection;
   const setSelection = (next: Selection | null) => {
     setParams(
       (previous) => {
@@ -221,14 +220,16 @@ export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, 
   const [trail, setTrail] = useState<{ at: string | null; items: Selection[] }>({ at: null, items: [] });
   const keyOf = (s: Selection | null) => (s ? `${s.kind}:${s.name}` : null);
   const history = trail.at === keyOf(selection) ? trail.items : [];
-  const [mode, setMode] = useState<'cluster' | 'model'>(() => selectionFrom(params)?.kind ?? 'cluster');
+  const [mode, setMode] = useState<'cluster' | 'model'>(() => selection?.kind ?? 'cluster');
   const [search, setSearch] = useState('');
   const [availability, setAvailability] = useState('all');
 
   const selectedCluster = selection?.kind === 'cluster' ? clusters.find((c) => c.name === selection.name) : undefined;
-  const selectedModel = selection?.kind === 'model' ? models.find((m) => m.id === selection.name) : undefined;
-  const relevantModels = models.filter((m) => m.selectedClusters.length === 0 || clusters.some((c) => matches(m, c)));
-  const modelsAt = (cluster: FleetCluster) => models.filter((m) => matches(m, cluster));
+  const selectedModel = selection?.kind === 'model' ? modelData.find((m) => m.id === selection.name) : undefined;
+  const relevantModels = modelData.filter(
+    (m) => m.selectedClusters.length === 0 || clusters.some((c) => matches(m, c)),
+  );
+  const modelsAt = (cluster: FleetCluster) => modelData.filter((m) => matches(m, cluster));
   const clustersOf = (model: ModelView) => clusters.filter((c) => matches(model, c));
   const query = search.toLowerCase();
   const visibleClusters = clusters.filter(
@@ -349,21 +350,23 @@ export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, 
             onClear={() => setSearch('')}
           />
         </FlexItem>
-        <ToggleGroup aria-label="Show" isCompact>
-          {(['cluster', 'model'] as const).map((value) => (
-            <ToggleGroupItem
-              key={value}
-              text={value === 'cluster' ? 'Clusters' : 'Models'}
-              buttonId={`grid-type-${value}`}
-              isSelected={mode === value}
-              onChange={() => {
-                setMode(value);
-                setSearch('');
-                reset();
-              }}
-            />
-          ))}
-        </ToggleGroup>
+        {hasModelInventory && (
+          <ToggleGroup aria-label="Show" isCompact>
+            {(['cluster', 'model'] as const).map((value) => (
+              <ToggleGroupItem
+                key={value}
+                text={value === 'cluster' ? 'Clusters' : 'Models'}
+                buttonId={`grid-type-${value}`}
+                isSelected={mode === value}
+                onChange={() => {
+                  setMode(value);
+                  setSearch('');
+                  reset();
+                }}
+              />
+            ))}
+          </ToggleGroup>
+        )}
       </Flex>
     );
 
@@ -396,15 +399,17 @@ export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, 
           ]}
         />
       </DetailsSection>
-      <DetailsSection
-        title="Models on this cluster"
-        headingLevel="h3"
-        count={modelsAt(cluster).length}
-        help="Models deployed to this cluster. A model listed here might still be starting."
-      >
-        {modelLinks(cluster)}
-      </DetailsSection>
-      <Link to={`/clusters/${encodeURIComponent(cluster.name)}`}>View cluster details</Link>
+      {hasModelInventory && (
+        <DetailsSection
+          title="Models on this cluster"
+          headingLevel="h3"
+          count={modelsAt(cluster).length}
+          help="Models deployed to this cluster. A model listed here might still be starting."
+        >
+          {modelLinks(cluster)}
+        </DetailsSection>
+      )}
+      <Link to={clusterDetailsPath(listPath, cluster.name)}>View cluster details</Link>
     </Stack>
   );
 
@@ -477,7 +482,9 @@ export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, 
                 >
                   {(whereOf(c) || c.location) && <span>{[whereOf(c), c.location].filter(Boolean).join(' · ')}</span>}
                   {!hasCoordinates(c) && <span>No map position</span>}
-                  <SubtleText>{at.length ? `Models: ${at.map(titleOf).join(', ')}` : 'No models'}</SubtleText>
+                  {hasModelInventory && (
+                    <SubtleText>{at.length ? `Models: ${at.map(titleOf).join(', ')}` : 'No models'}</SubtleText>
+                  )}
                 </FleetCard>
               );
             })
@@ -514,19 +521,14 @@ export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, 
   );
 
   const panel = (
-    <DrawerPanelContent widths={{ default: 'width_33' }} className="fleet-drawer">
-      <DrawerHead>{head}</DrawerHead>
-      <DrawerPanelBody>
-        <Stack hasGutter>
-          {modelsError && (
-            <Alert isInline variant="warning" title="Unable to load models">
-              {modelsError}
-            </Alert>
-          )}
-          {selectedCluster ? clusterDetails(selectedCluster) : selectedModel ? modelDetails(selectedModel) : list}
-        </Stack>
-      </DrawerPanelBody>
-    </DrawerPanelContent>
+    <Stack hasGutter>
+      {modelsError && (
+        <Alert isInline variant="warning" title="Unable to load models">
+          {modelsError}
+        </Alert>
+      )}
+      {selectedCluster ? clusterDetails(selectedCluster) : selectedModel ? modelDetails(selectedModel) : list}
+    </Stack>
   );
 
   const summary: [label: string, value: string, detail: string | undefined, help: string][] = [
@@ -545,38 +547,36 @@ export const GridFleetView: React.FC<Props> = ({ clusters, models, modelsError, 
       'The number of different sites or cloud regions where clusters in the AI grid are located.',
     ],
     // Every model, placed or not (relevantModels keeps those placed on no cluster).
-    ['Models', String(relevantModels.length), undefined, 'The total number of models in the AI grid.'],
   ];
+  if (hasModelInventory) {
+    summary.push(['Models', String(relevantModels.length), undefined, 'The total number of models in the AI grid.']);
+  }
 
   return (
-    <Stack hasGutter>
-      <Grid hasGutter role="region" aria-label="AI grid summary">
-        <GridItem md={6}>
-          <ClusterCountsCard clusters={clusters} notShown={notOnMap} />
-        </GridItem>
-        {summary.map(([label, value, detail, help]) => (
-          <GridItem md={3} key={label}>
-            <StatCard label={label} value={value} detail={detail} help={help} />
+    <GridFleetLayout
+      summaryColumns={hasModelInventory ? 3 : 6}
+      summary={
+        <>
+          <GridItem md={6}>
+            <ClusterCountsCard clusters={clusters} notShown={notOnMap} />
           </GridItem>
-        ))}
-      </Grid>
-      <Card className="fleet-region" role="region" aria-label="AI grid map and drawer">
-        <Drawer isExpanded isInline isStatic>
-          <DrawerContent panelContent={panel}>
-            <DrawerContentBody>
-              <div className="fleet-map-area">
-                <GridFleetMap
-                  clusters={mapClusters}
-                  selected={selectedCluster?.name ?? null}
-                  onSelect={(name) => open({ kind: 'cluster', name })}
-                  tiles={tiles}
-                  isFiltered={isFiltered && !selectedModel}
-                />
-              </div>
-            </DrawerContentBody>
-          </DrawerContent>
-        </Drawer>
-      </Card>
-    </Stack>
+          {summary.map(([label, value, detail, help]) => (
+            <GridItem md={hasModelInventory ? 3 : 6} key={label}>
+              <StatCard label={label} value={value} detail={detail} help={help} />
+            </GridItem>
+          ))}
+        </>
+      }
+      drawerHead={head}
+      drawerBody={panel}
+    >
+      <GridFleetMap
+        clusters={mapClusters}
+        selected={selectedCluster?.name ?? null}
+        onSelect={(name) => open({ kind: 'cluster', name })}
+        tiles={tiles}
+        isFiltered={isFiltered && !selectedModel}
+      />
+    </GridFleetLayout>
   );
 };

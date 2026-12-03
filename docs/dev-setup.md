@@ -2,11 +2,14 @@
 
 Three processes: the backend ([ai-grid-provider-backend](https://github.com/ai-grid-cloud/ai-grid-provider-backend),
 Connect and gRPC, talks to the hub, Keycloak and Git), the BFF (relays the browser's calls to the
-backend, `docs/bff.md`) and the Vite dev server (serves the frontend, proxies `/api`,
-`/ai_grid.v1.*` and `/perses/api` to the BFF). The BFF and the frontend run from this repository;
-the backend runs where it lives: deployed on the hub, from its own repository in a second
-terminal, or, without a cluster, fetched at `.backend-api-version` and run on its own fakes. The console runs as the user who ran `oc login`: the dev proxy
-sends your name and token the way kube-auth-proxy would, and the BFF forwards them to the backend.
+backend, `docs/bff.md`) and the Vite dev server. In standalone mode Vite serves the console and
+proxies `/api`, `/ai_grid.v1.*` and `/perses/api` to the BFF. When `OIDC_ISSUER_URL` and
+`OIDC_CLIENT_ID` are set, Vite serves the OSAC plugin's federated assets instead. The BFF and the
+frontend run from this repository; the backend runs where it lives: deployed on the hub, from its
+own repository in a second terminal, or, without a cluster, fetched at `.backend-api-version` and
+run on its own fakes. In standalone mode the console runs as the user who ran `oc login`: the dev
+proxy sends your name and token the way kube-auth-proxy would, and the BFF forwards them to the
+backend.
 
 ## Which command
 
@@ -130,12 +133,18 @@ checks the read-only endpoints and lists clusters and organizations through the 
 
 ```sh
 make install     # once: frontend dependencies
-make dev-fake    # the backend at .backend-api-version on its fake hub and Keycloak, BFF :8080, frontend :9000
+make dev-fake    # the backend at .backend-api-version on its fake hub and Keycloak, BFF :8080
 ```
 
-No `oc login` is needed. Open http://127.0.0.1:9000. You're signed in as `dev-user`, a provider
-admin; set `AUTH_TOKEN=viewer-token AUTH_USER=viewer` to see the console as a user who isn't one,
-and `AUTH_TOKEN=expired-token` for a token the hub rejects.
+No `oc login` is needed. Without OIDC settings, open http://127.0.0.1:9000. You're signed in as
+`dev-user`, a provider admin; set `AUTH_TOKEN=viewer-token AUTH_USER=viewer` to see the console as
+a user who isn't one, and `AUTH_TOKEN=expired-token` for a token the hub rejects.
+
+With `OIDC_ISSUER_URL` and `OIDC_CLIENT_ID` set, `make dev-fake` starts the plugin Vite config on
+`FRONTEND_PORT` (default `9000`) instead of the standalone console. Use the local
+OSAC UI plugin configuration in `frontend/plugins.ai-grid.dev.yaml` to load those assets; the
+plugin URL must match `FRONTEND_PORT` and its BFF URL must match `BFF_PORT`. The browser should be on
+the OSAC UI, which forwards authenticated plugin API requests to the local BFF.
 
 This runs the real `ai-grid-provider-backend`, at the commit in `.backend-api-version`, on the
 fake hub and Keycloak of its own repository (its `make dev-fake`: gRPC, Connect and gRPC-Web on
@@ -144,16 +153,233 @@ against it with `FAKE_BACKEND=true` (the console shows a fake-backend banner, an
 proxy runs, an ended session stays on the page instead of going to sign in), and the frontend as
 `dev-user` with `dev-token`. The backend's fixtures (its `fixtures/default`) seed the clusters and
 organizations; Models and Subscriptions are commits to a local Git catalog
-(`bin/dev-catalog.git` in the backend's checkout), empty until you deploy a model. Monitoring
-needs a Perses (`make dev-cluster`), so it isn't available here. The browser tests run the same
+(`bin/dev-catalog.git` in the backend's checkout), empty until you deploy a model. To enable
+Monitoring in either mode, set `PERSES_URL` and `PERSES_PROJECT` to point to a Perses instance
+or a local fixture. A real Perses instance must accept the access token forwarded by the BFF. The browser tests run the same
 backend on its PoC fixtures, on ports of their own (`frontend/playwright.config.ts` starts it
 through `hack/backend-fakes.sh`).
-The Vite dev server forwards `/ai_grid.v1.*` to the BFF as it does `/api`, in every mode.
+In standalone mode, Vite forwards `/ai_grid.v1.*` to the BFF as it does `/api`. In plugin mode,
+the OSAC UI BFF forwards the authenticated plugin API requests to the local BFF.
 
 The backend is fetched once into `.cache/backend/<sha>` (gitignored; `hack/backend-checkout.sh`),
 the commit only, and built there with Go. To run your own checkout instead, set `BACKEND_DIR`
 (`make dev-fake BACKEND_DIR=../ai-grid-provider-backend`); a checkout at another commit is
 run with a warning, as the frontend's generated types are those of the pinned one.
+
+## Run the AI Grid plugin in OSAC locally
+
+Run the OSAC UI host, the AI Grid plugin and its BFF on your laptop. The quick
+start uses a shared OSAC development environment for sign-in and Fulfillment,
+and runs the pinned AI Grid provider backend against its local fake
+infrastructure. Sample data lives in a local Git catalog.
+
+| Component | Where it runs | What it does |
+|---|---|---|
+| OSAC UI and Go proxy | `http://localhost:5173/`, proxy on port `8080` | Hosts the plugin and forwards API calls with the OSAC user's session |
+| AI Grid plugin and BFF | Vite on port `9000`, BFF on loopback port `8082` | Serves the federated UI and relays calls to the AI Grid provider backend |
+| AI Grid provider backend | Loopback port `9090` | Serves clusters, models, subscriptions, and their organization lookups |
+| OSAC Keycloak and Fulfillment | Shared OSAC development environment | Supplies browser sign-in and the OSAC host API |
+
+### Prerequisites
+
+- Git, Make, Go 1.26.3 or newer, Node.js 22 or newer, pnpm, `curl` 7.76 or newer,
+  and `jq`. Install `oc` if you use credential discovery or either real-hub workflow.
+  The pinned OSAC host declares pnpm 10.34.5 in its package manifest. Use that
+  version for the host and pnpm 11.22.0 for the AI Grid console.
+- The AI Grid console checkout containing this guide and an OSAC host checkout
+  at the plugin-capable commit below. Only the real-backend source workflow
+  requires a separate AI Grid provider backend checkout.
+- Access to a shared OSAC dev environment. Ask its owner for the externally
+  reachable Keycloak issuer URL (including `/realms/<realm>`), the **internal**
+  Fulfillment API route reachable from your laptop, and the OSAC UI namespace
+  (usually `osac`). Your browser must reach Keycloak, and the local proxy must
+  reach both URLs. Use your team's VPN or DNS setup if those names only resolve
+  on the development network.
+- A browser test account with the `cloud-provider-admin` realm role and a
+  tenant-only account. The Keycloak `osac-ui` client must allow the
+  `http://localhost:5173/callback` redirect and `http://localhost:5173` web
+  origin. A tenant-only account should have neither the `admins` group nor the
+  `cloud-provider-admin` role.
+- The OSAC proxy uses a service account for authenticated gRPC reflection.
+  Sign in with `oc` to the shared OSAC environment and make sure you can read
+  ConfigMap `osac-ui` and Secret `osac-ui-backend-credentials` in the OSAC UI
+  namespace. If your environment owner supplies the service credentials
+  separately, load `OIDC_SERVICE_CLIENT_ID` and `OIDC_SERVICE_CLIENT_SECRET`
+  into the OSAC host terminal's environment. With those two variables and
+  `OIDC_ISSUER_URL` set, the proxy skips the `oc` lookup.
+
+### Start the host and plugin
+
+Put the checkouts next to each other and install their frontend dependencies.
+
+```sh
+# From the directory containing ai-grid-provider-console/
+git clone --branch plugins https://github.com/rawagner/osac.git osac
+git -C osac checkout --detach 24b3e5bdb2c49418de44d71a0396d160220801e9
+(cd ai-grid-provider-console && make install)
+(cd osac/osac-ui && pnpm install)
+```
+
+In both terminals, export `OIDC_ISSUER_URL` with the same browser-reachable issuer.
+In the OSAC host terminal, also export `FULFILLMENT_API_URL` and
+`OSAC_UI_NAMESPACE`. For a private CA, set `OIDC_CA_FILE` in the AI Grid
+terminal, and `OIDC_TLS_CA_FILE` and `FULFILLMENT_TLS_CA_FILE` in the OSAC
+host terminal as applicable. The OSAC host's
+[quick start](https://github.com/rawagner/osac/blob/24b3e5bdb2c49418de44d71a0396d160220801e9/osac-ui/README.md#quick-start)
+documents those environment variables and credential lookup.
+
+```sh
+# Terminal 1, from ai-grid-provider-console/
+# Use the fixture checkout and its local catalog.
+unset BACKEND_DIR AI_GRID_GIT_URL AI_GRID_GIT_BRANCH AI_GRID_GIT_TOKEN_FILE DEV_CATALOG DEV_FIXTURES
+OIDC_CLIENT_ID=osac-ui BFF_PORT=8082 make dev-fake
+
+# Terminal 2, from osac/osac-ui/
+PLUGINS_CONFIG=../../ai-grid-provider-console/frontend/plugins.ai-grid.dev.yaml \
+PLUGINS_INSECURE=1 \
+  pnpm dev
+```
+
+`PLUGINS_INSECURE=1` allows the OSAC proxy to load the two loopback HTTP plugin
+URLs in the development manifest. If you move ports `9000` or `8082`, update
+`frontend/plugins.ai-grid.dev.yaml` to match. A private CA bundle keeps TLS
+verification enabled for the shared endpoints.
+
+`make dev-fake` fetches the AI Grid backend at `.backend-api-version` into
+`.cache/backend/<sha>` on first use. It runs the actual provider API against
+local fake ACM and Keycloak admin APIs. OSAC browser sign-in continues to use
+the shared Keycloak issuer.
+
+### Seed and smoke-test the local catalog
+
+Once the first terminal has started the backend, run this from the AI Grid
+console checkout in a third terminal.
+
+```sh
+make dev-seed
+```
+
+The seed command uses a temporary loopback backend with the same default
+`bin/dev-catalog.git`. It adds **Local demo model** on `site-paris-1` and
+**Local demo subscription** for the fake tenant `acme-robotics`. It prints both
+IDs and preserves edits when rerun. The sample remains in the local catalog
+across restarts. Allow the plugin's backend to refresh its catalog snapshot or
+use the page's Refresh control. The temporary fake hub and Keycloak listen on
+`19091` and `19093`; use `DEV_SEED_HUB_PORT` and `DEV_SEED_KEYCLOAK_PORT`
+if those ports are occupied.
+
+1. Open `http://localhost:5173/` as a Cloud Provider Admin. Open AI grid >
+   Grid clusters, Models, and Subscriptions and check that the samples appear
+   on the corresponding pages. Edit the sample subscription's priority and
+   verify the change persists after refresh.
+2. Sign in with the tenant-only account in a separate browser profile. AI grid
+   should be absent from navigation, and opening
+   `http://localhost:5173/extensions/ai-grid/models` should be denied.
+3. If AI grid is missing for the provider admin, check that
+   `http://localhost:5173/api/plugins` lists `ai-grid-provider-console` and that
+   `http://localhost:9000/osac-plugin.json` and
+   `http://localhost:9000/mf-manifest.json` load. For a sign-in or startup
+   failure, use the host logs to check the Keycloak callback, issuer, and
+   Fulfillment reflection credentials.
+
+### Connect to a deployed AI Grid backend
+
+Keep the local OSAC host from the quick start and stop the fake AI Grid stack.
+In a separate terminal, select the ACM hub kubeconfig or context, verify it
+with `oc whoami --show-server`, and confirm you have permission to port-forward
+to the deployed AI Grid console pod. Set `OIDC_ISSUER_URL` in that terminal to
+the issuer used by the local OSAC host.
+
+```sh
+# From ai-grid-provider-console/, with the ACM hub selected
+OIDC_CLIENT_ID=osac-ui BFF_PORT=8082 make dev-cluster NAMESPACE="$AI_GRID_NAMESPACE"
+```
+
+Set `AI_GRID_NAMESPACE` to the release namespace, or omit `NAMESPACE` to let
+the target locate the console Deployment. The port-forward uses your
+OpenShift login. Backend operations use the deployed backend's service
+account, and the plugin receives the user identity from the OSAC session.
+Changes can reach the real hub and Git catalog. Use a dev hub and check its
+write permissions before exercising those flows. The
+[real hub setup](#run-against-a-real-hub) also covers the backend port-forward
+permissions and optional Perses configuration.
+
+### Run the AI Grid backend from source against a real hub
+
+Stop the fake AI Grid stack or the existing port-forward first to free the backend
+and BFF ports. Keep the OSAC host running as in the quick start. Clone the provider backend next to the other checkouts and check out the
+console's backend pin, or the branch you need to test.
+
+```sh
+# From the directory containing ai-grid-provider-console/
+git clone https://github.com/ai-grid-cloud/ai-grid-provider-backend.git
+git -C ai-grid-provider-backend checkout --detach "$(cat ai-grid-provider-console/.backend-api-version)"
+
+# Terminal 1, from ai-grid-provider-backend/, with the ACM hub selected
+make run-hub
+
+# Terminal 2, from ai-grid-provider-console/, with the OSAC issuer configured
+OIDC_CLIENT_ID=osac-ui BFF_PORT=8082 make dev
+```
+
+The local backend uses the hub credentials from your kubeconfig. `make run-hub`
+can read the deployed console's catalog and leaves its Git write token on
+the cluster. Use `make run-hub CATALOG=local` to exercise Models and
+Subscriptions writes in a local catalog while reading real clusters.
+Cluster membership changes still act on the hub. If you need organization
+lookups for Subscriptions, see the [`KEYCLOAK=hub` setup](#run-against-a-real-hub).
+When testing a changed
+contract, regenerate the frontend bindings from the backend revision you
+intend to integrate. See [the Connect API setup](connect.md).
+
+### Opt in to draft Fulfillment Models
+
+This walkthrough exercises the current integration snapshot at the revision in
+`.fulfillment-models-api-version`. As Ganesh's API evolves, keep the same local
+processes and supply the endpoint and credentials for the Fulfillment build
+you are testing. Review the changed contract and permissions before updating
+the plugin integration.
+
+Start with the seeded quick start so you can still exercise the plugin's
+other pages. Ask for a reachable development Fulfillment instance that
+serves `osac.public.v1.Models` with MaaS enabled and trusts the host's
+Keycloak issuer. The OSAC browser account needs the
+`cloud-provider-admin` **realm role** for this API. Ask the environment owner
+to provide an unplaced model in its catalog so you can check Get as well as
+List.
+
+To build your own draft instance, use the pinned
+[Fulfillment setup guide](https://github.com/ganeshmurthy/osac/blob/06065e01df3e975bfde14e6aa829826e3ad3d11e/docs/guides/developer/ai-grid-models-local-setup.md).
+Its CLI smoke test shows the minimal unplaced model. A live deployment to a
+workload cluster is unnecessary for List and Get. Use the installer and chart
+from the Fulfillment revision you build. The draft branch has already moved the
+Git token mount out of the gRPC server Deployment while retaining the controller
+mount. The local plugin still connects through the OSAC proxy.
+[Changes since the pinned revision](https://github.com/ganeshmurthy/osac/compare/06065e01df3e975bfde14e6aa829826e3ad3d11e...44a1fd97bc263006fe1ddc8b49d3dd4b7dbf06dd).
+
+1. Restart the local OSAC host with `FULFILLMENT_API_URL` pointing to the draft
+   instance and its reflection credentials loaded. Reflection discovers the
+   draft Models methods when the proxy starts.
+2. Restart the plugin with the same settings as the quick start and the
+   opt-in flag.
+
+   ```sh
+   VITE_AI_GRID_FULFILLMENT_MODELS=1 OIDC_CLIENT_ID=osac-ui BFF_PORT=8082 make dev-fake
+   ```
+
+3. Open AI grid > Models as a Cloud Provider Admin and open the unplaced model.
+   In the browser Network panel, check for successful
+   `/api/fulfillment/osac.public.v1.Models/List` and
+   `/api/fulfillment/osac.public.v1.Models/Get` calls on the OSAC origin.
+   The page is read-only. Repeat the direct page check with the tenant-only
+   account. An authenticated tenant request reaching Fulfillment should
+   return permission denied for both methods.
+
+Remove the flag and restore the original Fulfillment URL to return to the
+quick start. When the updated API is ready, update
+`.fulfillment-models-api-version`, run `make generate-fulfillment-models-api`,
+and adapt the plugin's requests, response handling, and tests to the new
+contract. Recheck access as both roles.
 
 ## Ports
 
@@ -162,8 +388,8 @@ another process holds a default port:
 
 | Variable | Default | What listens there |
 |---|---|---|
-| `FRONTEND_PORT` | `9000` | the Vite dev server |
-| `BFF_PORT` | `8080` | the BFF; the Vite dev server proxies to it |
+| `FRONTEND_PORT` | `9000` | the Vite dev server in standalone or OIDC plugin mode |
+| `BFF_PORT` | `8080` | the BFF; standalone Vite proxies to it, or the OSAC UI BFF forwards plugin requests to it |
 | `BACKEND_ADDRESS` | `127.0.0.1:9090` | the backend's gRPC and Connect: forwarded from the hub, yours, or on its fakes |
 | `FAKE_HUB_ADDRESS` | `127.0.0.1:9091` | the backend's fake hub, which answers the access review (`make dev-fake`) |
 | `PERSES_ADDRESS` | `127.0.0.1:9445` | the hub's Perses, forwarded (`make dev-cluster`) |
@@ -195,13 +421,17 @@ are not in `make help`:
 
 ## BFF settings
 
-Environment variables the BFF reads: `HUB_API_URL` (required outside a pod; in a pod it
-defaults to the in-cluster API server), `HUB_CA_FILE`, `BIND_ADDRESS` (default `127.0.0.1`;
-`0.0.0.0` exposes the BFF without a proxy in front), `PORT`, `BACKEND_ADDRESS`,
+Environment variables the BFF reads: `HUB_API_URL` (required in standalone mode outside a pod; in a
+pod it defaults to the in-cluster API server), `HUB_CA_FILE`, `BIND_ADDRESS` (default
+`127.0.0.1`; plugin mode in the chart binds to `0.0.0.0` for the in-cluster Service), `PORT`,
+`BACKEND_ADDRESS`,
 `BACKEND_CA_FILE`, `BACKEND_SERVER_NAME`, `BACKEND_INSECURE`, `BACKEND_TIMEOUT` (10s, at most 50s),
 `BACKEND_WRITE_TIMEOUT` (30s, at most 50s: a write procedure on the Connect relay, `docs/bff.md`),
 `PERSES_URL`, `PERSES_CA_FILE`, `PERSES_SERVER_NAME`, `PERSES_INSECURE`, `PERSES_TIMEOUT`,
 `PERSES_PROJECT` (the Perses relay, `docs/bff.md`),
+`OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CA_FILE` and `OIDC_TLS_INSECURE` (set the first two to
+select OSAC plugin mode on the same listener, `docs/bff.md`; the insecure flag skips certificate
+verification for local development only),
 `AUTH_TOKEN_HEADER`, `AUTH_USER_HEADER`, `AUTH_EMAIL_HEADER`, `AUTH_GROUPS_HEADER`,
 `GRID_CONSUMER_URL`, `MAP_TILE_URL`, `MAP_TILE_ATTRIBUTION`, `BILLING_URL`, `LOG_LEVEL`, `AUTH_TOKEN_PREFIX`,
 `FAKE_BACKEND` (the backend runs on
@@ -213,7 +443,8 @@ in `bff/` for the flags.
 ```sh
 make lint    # go vet, golangci-lint; ESLint, Prettier check, tsc (fix formatting with: cd frontend && pnpm format); make check-generated-api
 make test    # go test -race (in-memory gRPC backend and stub hub), vitest
-make build   # BFF binary and frontend bundle
+make build   # BFF binary and standalone frontend bundle (default)
+make build FRONTEND_BUILD=plugin  # BFF binary and OSAC plugin bundle
 make e2e     # Playwright on the production bundle (vite build, then vite preview with the dev proxy) against the backend at .backend-api-version on its fakes, PoC fixtures, and a BFF of its own (frontend/playwright.config.ts)
 ```
 
@@ -283,6 +514,8 @@ backend this console was generated against. Set it only for a backend you built 
 
 ```sh
 make image IMAGE=quay.io/<you>/ai-grid-provider-console TAG=dev
+# Build a plugin-mode image instead; deploy it with console.plugin.enabled=true.
+make image IMAGE=quay.io/<you>/ai-grid-provider-console TAG=dev FRONTEND_BUILD=plugin
 make push  IMAGE=quay.io/<you>/ai-grid-provider-console TAG=dev
 # build the backend image from its repository: podman build -f Containerfile -t quay.io/<you>/ai-grid-provider-backend:dev . && podman push ...
 KEYCLOAK_URL=https://<keycloak-route-host> KEYCLOAK_ADMIN_USERNAME=... KEYCLOAK_ADMIN_PASSWORD=... \

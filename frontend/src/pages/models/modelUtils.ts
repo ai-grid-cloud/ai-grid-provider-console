@@ -1,7 +1,7 @@
 import type { NotFound } from '../../components/LoadError';
 
 /** A model deployment's page, by the backend's model id. */
-export const modelPath = (model: { id: string }) => `/models/${encodeURIComponent(model.id)}`;
+export const modelPath = (model: { id: string }, listPath = '/models') => `${listPath}/${encodeURIComponent(model.id)}`;
 
 /**
  * A cluster's View link (ModelClusterStatus.view_url) as the page renders it: an absolute https URL
@@ -39,9 +39,9 @@ export const deploymentNameFromUri = (uri: string): string => {
 };
 
 /** What a model page says when there is no such deployment. */
-export const modelNotFound = (id: string): NotFound => ({
+export const modelNotFound = (id: string, listPath = '/models'): NotFound => ({
   what: 'Model',
   name: id,
-  listPath: '/models',
+  listPath,
   listLabel: 'Models',
 });

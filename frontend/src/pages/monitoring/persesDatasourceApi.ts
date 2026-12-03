@@ -33,7 +33,10 @@ export class RelayDatasourceApi implements DatasourceApi {
   // with a few dozen panels). A pending list is shared; a failed one is dropped, not reused.
   private readonly cache = new Map<string, { at: number; list: Promise<unknown> }>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly apiPrefix = PERSES_API,
+  ) {}
 
   private cached<T>(url: string): Promise<T> {
     const hit = this.cache.get(url);
@@ -68,14 +71,14 @@ export class RelayDatasourceApi implements DatasourceApi {
     const path = project
       ? `projects/${encodeURIComponent(project)}/datasources/${encodeURIComponent(name)}`
       : `globaldatasources/${encodeURIComponent(name)}`;
-    return `${PERSES_API}/proxy/${path}`;
+    return `${this.apiPrefix}/proxy/${path}`;
   };
 
   listDatasources = (project: string, pluginKind?: string): Promise<DatasourceResource[]> =>
-    this.cached(`${PERSES_API}/api/v1/projects/${encodeURIComponent(project)}/datasources${kindQuery(pluginKind)}`);
+    this.cached(`${this.apiPrefix}/api/v1/projects/${encodeURIComponent(project)}/datasources${kindQuery(pluginKind)}`);
 
   listGlobalDatasources = (pluginKind?: string): Promise<GlobalDatasourceResource[]> =>
-    this.cached(`${PERSES_API}/api/v1/globaldatasources${kindQuery(pluginKind)}`);
+    this.cached(`${this.apiPrefix}/api/v1/globaldatasources${kindQuery(pluginKind)}`);
 
   /** The named datasource, or the project's default one of the kind when the selector names none. */
   getDatasource = async (project: string, selector: DatasourceSelector): Promise<DatasourceResource | undefined> =>

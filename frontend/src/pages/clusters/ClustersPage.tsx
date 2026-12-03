@@ -6,6 +6,7 @@ import {
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
+  Skeleton,
   ToolbarItem,
 } from '@patternfly/react-core';
 import { CubesIcon } from '@patternfly/react-icons';
@@ -21,6 +22,7 @@ import { EmptyListState } from '../../components/states/EmptyListState';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { StatusLabel } from '../../components/StatusLabel';
 import { ToolbarSearch } from '../../components/ToolbarSearch';
+import { TableSkeletonRows } from '../../components/TableSkeletonRows';
 import { TableEmptyRow } from '../../components/TableEmptyRow';
 import { OverflowList } from '../../components/OverflowList';
 import { useConsoleSession } from '../../context/useConsoleSession';
@@ -35,6 +37,7 @@ import { MissingLabel } from '../../components/MissingLabel';
 import { ClusterSite } from './ClusterSite';
 import { AddClusterButton } from './AddClusterButton';
 import { AI_GRID_SUMMARY, gpuCount, membershipActions } from './clusterInfo';
+import { clusterDetailsPath, useClusterPages } from './clusterPages';
 import { ClusterStatusLabel } from './ClusterStatusLabel';
 import { capacityText, configurationText, gpuCountText, gpuSharing } from './gpuText';
 import { ClusterRolesList } from './ClusterRolesHelp';
@@ -218,13 +221,14 @@ const memberRole = (c: ClusterView) => (c.aiGridEnabled ? (roleOf(c.labels)?.lab
 
 export const ClustersPage: React.FC = () => {
   const { followWrite } = useBackgroundWrites();
-  const { data: clusters, loaded, error, refresh } = useClusterList();
+  const { data: clusters, loaded, error, isFetching, refresh } = useClusterList();
   const writes = useMembershipWrites();
   const { user } = useConsoleSession();
-  const isProviderAdmin = !!user?.isProviderAdmin;
+  const { listPath, title, showSkeleton } = useClusterPages();
+  const canManage = !!user?.isProviderAdmin;
   // Wide: Actions ends the AI grid group. Narrow: it is the table's last column, stuck to the right.
   const atLeastXl = useAtLeastXl();
-  const actionsInGrid = isProviderAdmin && atLeastXl;
+  const actionsInGrid = canManage && atLeastXl;
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<{ index: number; direction: 'asc' | 'desc' }>({ index: 0, direction: 'asc' });
   const [change, setChange] = useState<MembershipChange>();
@@ -248,8 +252,8 @@ export const ClustersPage: React.FC = () => {
   /** Reloads the list; its answer includes every change so far, so it replaces the confirmed clusters. */
   const reload = () => {
     const id = ++lastReload.current;
-    void refresh().then(() => {
-      if (id === lastReload.current) setConfirmed(new Map());
+    void refresh().then((ok) => {
+      if (ok && id === lastReload.current) setConfirmed(new Map());
     });
   };
 
@@ -308,24 +312,26 @@ export const ClustersPage: React.FC = () => {
     ) : (
       <AddClusterButton cluster={cluster} onAdd={() => setChange({ cluster, join: true })} />
     );
-  const actionsHeader = !isProviderAdmin ? null : actionsInGrid ? (
+  const actionsHeader = !canManage ? null : actionsInGrid ? (
     <Th isSubheader screenReaderText="Actions" hasRightBorder />
   ) : (
     <Th rowSpan={2} screenReaderText="Actions" isStickyColumn stickyMinWidth="3.5rem" hasLeftBorder />
   );
-  const actionsCell = (cluster: ClusterView) =>
+  const actionsCell = (content: React.ReactNode) =>
     actionsInGrid ? (
       <Td isActionCell hasRightBorder>
-        {actionsContent(cluster)}
+        {content}
       </Td>
     ) : (
       <Td isActionCell isStickyColumn stickyMinWidth="3.5rem" hasLeftBorder>
-        {actionsContent(cluster)}
+        {content}
       </Td>
     );
 
+  const loadingActions = canManage ? actionsCell(<Skeleton shape="circle" width="1rem" />) : null;
+
   const body = () => {
-    if (clusters.length === 0) {
+    if (loaded && clusters.length === 0) {
       return (
         <EmptyListState
           title="No clusters"
@@ -344,11 +350,16 @@ export const ClustersPage: React.FC = () => {
       <>
         <PaginatedTable
           rows={rows}
+          isLoading={!loaded}
           toolbar={
             <>
               <ToolbarSearch label="Filter clusters" placeholder="Filter by name" value={search} onChange={setSearch} />
               <ToolbarItem>
-                <RefreshButton onRefresh={reload} />
+                <RefreshButton
+                  onRefresh={reload}
+                  isDisabled={!loaded}
+                  isRefreshing={showSkeleton && loaded && isFetching}
+                />
               </ToolbarItem>
             </>
           }
@@ -370,7 +381,7 @@ export const ClustersPage: React.FC = () => {
                         {g.label}
                       </Th>
                     ))}
-                    {isProviderAdmin && !actionsInGrid && actionsHeader}
+                    {canManage && !actionsInGrid && actionsHeader}
                   </Tr>
                   <Tr>
                     {columns.map((c, i) => (
@@ -392,9 +403,21 @@ export const ClustersPage: React.FC = () => {
                   </Tr>
                 </Thead>
                 <Tbody>
-                  {rows.length === 0 ? (
+                  {!loaded ? (
+                    <TableSkeletonRows>
+                      {columns.map(({ dataLabel }, i) => (
+                        <Fragment key={dataLabel}>
+                          <Td dataLabel={dataLabel} hasRightBorder={i === 3 || (i === 6 && !actionsInGrid)}>
+                            <Skeleton fontSize="md" width="75%" />
+                          </Td>
+                          {actionsInGrid && i === 6 && loadingActions}
+                        </Fragment>
+                      ))}
+                      {!actionsInGrid && loadingActions}
+                    </TableSkeletonRows>
+                  ) : rows.length === 0 ? (
                     <TableEmptyRow
-                      colSpan={columns.length + (isProviderAdmin ? 1 : 0)}
+                      colSpan={columns.length + (canManage ? 1 : 0)}
                       body="Adjust your filters and try again."
                       onClear={() => setSearch('')}
                     />
@@ -402,7 +425,7 @@ export const ClustersPage: React.FC = () => {
                     pageRows.map((c) => (
                       <Tr key={c.name}>
                         <Td dataLabel="Cluster">
-                          <Link to={`/clusters/${encodeURIComponent(c.name)}`}>{c.name}</Link>
+                          <Link to={clusterDetailsPath(listPath, c.name)}>{c.name}</Link>
                         </Td>
                         <Td dataLabel="Cluster status">
                           <ClusterStatusLabel cluster={c} />
@@ -426,14 +449,14 @@ export const ClustersPage: React.FC = () => {
                                 </MissingLabel>
                               ))}
                         </Td>
-                        {actionsInGrid && actionsCell(c)}
+                        {actionsInGrid && actionsCell(actionsContent(c))}
                         <Td dataLabel="GPU capacity" data-testid={`cluster-gpu-capacity-${c.name}`}>
                           {gpuCapacity(c)}
                         </Td>
                         <Td dataLabel="GPU configuration" data-testid={`cluster-gpu-models-${c.name}`}>
                           <OverflowList items={gpuConfigurations(c)} noun="GPU configurations" />
                         </Td>
-                        {isProviderAdmin && !actionsInGrid && actionsCell(c)}
+                        {canManage && !actionsInGrid && actionsCell(actionsContent(c))}
                       </Tr>
                     ))
                   )}
@@ -449,13 +472,14 @@ export const ClustersPage: React.FC = () => {
   return (
     <>
       <PageStateSection
-        title="Clusters"
+        title={title}
         description="Add OpenShift clusters to the AI grid, which connects them into a unified network to serve models and route traffic across locations. Assign each cluster a role to control whether they receive incoming requests or serve models."
         loaded={loaded}
         error={error}
         onRetry={reload}
         subject="Clusters"
         loadingLabel="Loading clusters"
+        showWhileLoading={showSkeleton}
       >
         {body()}
       </PageStateSection>

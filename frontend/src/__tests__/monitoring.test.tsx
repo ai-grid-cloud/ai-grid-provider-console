@@ -177,6 +177,17 @@ describe('monitoringLinkFor', () => {
     );
   });
 
+  it('keeps a dashboard link inside the plugin route', () => {
+    expect(
+      monitoringLinkFor(
+        '/projects/ai-grid/dashboards/dashboard-1-fleet-admin?var-cluster=site-a',
+        tabs,
+        'ai-grid',
+        '/extensions/ai-grid/monitoring',
+      ),
+    ).toBe('/extensions/ai-grid/monitoring?dashboard=dashboard-1-fleet-admin&var-cluster=site-a');
+  });
+
   it('reads a link without a project as one to the same project', () => {
     expect(monitoringLinkFor('/monitoring/v2/dashboards/view?dashboard=dashboard-1-fleet-admin', tabs, 'ai-grid')).toBe(
       '/monitoring?dashboard=dashboard-1-fleet-admin',
@@ -237,6 +248,14 @@ describe('HttpConsoleService.listMonitoringDashboards', () => {
     const service = new HttpConsoleService(fetchFn);
     expect(await service.listMonitoringDashboards('ai-grid')).toEqual([hub[0]]);
     expect(fetchFn.mock.calls.map(([url]) => url)).toEqual(['/perses/api/api/v1/projects/ai-grid/dashboards']);
+  });
+
+  it('reads dashboards through the plugin API proxy', async () => {
+    const fetchFn = answer(200, [hub[0]]);
+    const prefix = '/api/plugin/ai-grid-provider-console';
+    const service = new HttpConsoleService(fetchFn, `${prefix}/api/v1`, `${prefix}/perses/api`);
+    expect(await service.listMonitoringDashboards('ai-grid')).toEqual([hub[0]]);
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([`${prefix}/perses/api/api/v1/projects/ai-grid/dashboards`]);
   });
 
   it("keeps Perses's message, and the BFF's for the relay's own refusals", async () => {

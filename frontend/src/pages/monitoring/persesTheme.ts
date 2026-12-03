@@ -289,6 +289,10 @@ const mapPatterflyThemeToMUI = (theme: PatternFlyTheme, currentYear: number): Th
       },
       MuiAutocomplete: {
         styleOverrides: {
+          // OSAC Glass mode makes the primary surface translucent. Use the floating surface for options.
+          paper: {
+            backgroundColor: floatingBackgroundColor,
+          },
           option: {
             paddingRight: 'var(--pf-t--global--spacer--lg) !important',
           },

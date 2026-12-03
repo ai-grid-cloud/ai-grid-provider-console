@@ -64,6 +64,7 @@ import { OlderServedNameAlert } from './OlderServedNameAlert';
 import { isModelDraft } from './modelDraft';
 import { useBackgroundWrites } from '../../notifications/useBackgroundWrites';
 import { useModelWrites, usePlacementClusters } from './useModels';
+import { useCatalogPages } from '../catalogPages';
 import { deploymentNameFromUri, modelPath } from './modelUtils';
 import { useClusterList } from '../clusters/useClusters';
 import type { ModelHardware } from '../../api/types';
@@ -201,6 +202,7 @@ const ReviewStep: React.FC<{
  * changes sends only what changed (Models/Update with its mask).
  */
 export const ModelWizard: React.FC<Props> = ({ model }) => {
+  const { modelsPath } = useCatalogPages();
   const navigate = useNavigate();
   const editing = !!model;
   // A deploy the backend refused after the wizard had left reopens it (the toast's ?draft= link)
@@ -376,8 +378,8 @@ export const ModelWizard: React.FC<Props> = ({ model }) => {
       replicas !== defaults.replicas ||
       runtimeArgs.enabled ||
       clusterNames.length > 0;
-  const detailsPath = model ? modelPath(model) : '';
-  const leave = () => navigate(model ? detailsPath : '/models');
+  const detailsPath = model ? modelPath(model, modelsPath) : '';
+  const leave = () => navigate(model ? detailsPath : modelsPath);
   const [requestLeave, discardModal] = useConfirmDiscard(isDirty && !saving, leave);
 
   // Every field this checks is required, so a field the user left empty says so.
@@ -504,7 +506,7 @@ export const ModelWizard: React.FC<Props> = ({ model }) => {
           clusters: clusterNames,
         });
         // Replaces the deploy form in history, so Back doesn't land on it, empty.
-        navigate('/models', { replace: true });
+        navigate(modelsPath, { replace: true });
       }
     } catch (err) {
       setError(
@@ -750,7 +752,7 @@ export const ModelWizard: React.FC<Props> = ({ model }) => {
         breadcrumb={
           <Breadcrumb>
             <BreadcrumbItem>
-              <Link to="/models">Models</Link>
+              <Link to={modelsPath}>Models</Link>
             </BreadcrumbItem>
             {model && (
               <BreadcrumbItem>

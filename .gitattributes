@@ -1,2 +1,5 @@
 # Generated from the backend proto at .backend-api-version by make generate-api.
 frontend/src/gen/** linguist-generated=true
+
+# Generated from the draft Fulfillment contract by make generate-fulfillment-models-api.
+frontend/src/gen-fulfillment/** linguist-generated=true whitespace=-blank-at-eof

@@ -63,7 +63,7 @@ export const DeleteModal: React.FC<Props> = ({
   const confirmed = value.trim() === deleteNameSanitized;
 
   return (
-    <Modal isOpen onClose={onClose} variant="small" data-testid={testId || 'delete-modal'}>
+    <Modal isOpen onClose={onClose} variant="small" aria-label={title} data-testid={testId || 'delete-modal'}>
       <ModalHeader title={title} titleIconVariant="warning" />
       <ModalBody>
         <Stack hasGutter>

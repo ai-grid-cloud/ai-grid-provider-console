@@ -55,6 +55,20 @@ func TestPersesRelayCarriesTheCallersToken(t *testing.T) {
 	}
 }
 
+func TestPluginPersesRequiresAnOSACAccessToken(t *testing.T) {
+	t.Parallel()
+	relay, auth := persesUpstream(t)
+	app := newTestApp(t, testConfig(t), nil).WithPerses(relay)
+	app.isPlugin = true
+	rec := serve(app, asUser(http.MethodGet, persesDashboards))
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(persesError(t, rec), "OSAC access token") {
+		t.Fatalf("got %d %q, want an OSAC authentication error", rec.Code, rec.Body)
+	}
+	if len(auth.values()) != 0 {
+		t.Fatal("a request without OSAC authentication reached Perses")
+	}
+}
+
 // persesError decodes an error answered on a Perses path. The Perses components show a string
 // "message" (@perses-dev/client's fetch), so it must be exactly {"message": "..."}: the console's
 // envelope reached a panel as "[object Object]".
@@ -188,7 +202,7 @@ func TestPersesAnswerCutAtTheTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	logs := &lockedBuffer{}
-	app := NewApp(testConfig(t), slog.New(slog.NewTextHandler(logs, nil)), backendtest.Start(t, &backendtest.Fake{}), startHub(t, &fakeHub{allowed: true})).WithPerses(relay)
+	app := newAppForTest(t, testConfig(t), slog.New(slog.NewTextHandler(logs, nil)), backendtest.Start(t, &backendtest.Fake{}), startHub(t, &fakeHub{allowed: true})).WithPerses(relay)
 	srv := httptest.NewServer(app.Handler())
 	t.Cleanup(srv.Close) // also after a failure; Close is idempotent
 

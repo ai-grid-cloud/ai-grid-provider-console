@@ -84,6 +84,9 @@ service is the legacy contract name for these Keycloak Organizations until it is
 preserve existing API identifiers when referring to that contract.
 _Avoid_: tenant (for this customer resource)
 
+**OSAC Tenant**:
+The customer record managed in OSAC. A subscription in Fulfillment is associated with one OSAC Tenant.
+
 **Tenant scope**:
 The owner of a resource, represented by the OSAC `metadata.tenant` field. This is distinct
 from the Organization resource the console manages. It is unpopulated in the MVP, where only

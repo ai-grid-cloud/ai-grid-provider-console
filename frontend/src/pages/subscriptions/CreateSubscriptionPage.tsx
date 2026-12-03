@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
+import { useCatalogPages } from '../catalogPages';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { getBackUrl } from '../../utilities/maasGovernanceNavigation';
 import { CreateSubscriptionForm } from './createSubscription/CreateSubscriptionForm';
@@ -15,6 +16,7 @@ import { SubscriptionSchema } from '../../gen/ai_grid/v1/subscription_type_pb';
 import { useBackgroundWrites } from '../../notifications/useBackgroundWrites';
 
 export const CreateSubscriptionPage: React.FC = () => {
+  const { subscriptionsPath } = useCatalogPages();
   const { data: models, loaded, error, refresh } = useModelList();
   const { state } = useLocation();
   // A create the backend refused after the form had left reopens it (the toast's ?draft= link) with
@@ -31,7 +33,7 @@ export const CreateSubscriptionPage: React.FC = () => {
       return undefined;
     }
   });
-  const backUrl = getBackUrl(state, 'subscriptions');
+  const backUrl = getBackUrl(state, subscriptionsPath);
 
   return (
     <PageStateSection

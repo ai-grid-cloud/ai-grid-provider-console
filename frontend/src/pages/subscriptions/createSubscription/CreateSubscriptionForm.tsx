@@ -44,7 +44,8 @@ import {
 import type { SubscriptionsGetResponse } from '../../../gen/ai_grid/v1/subscriptions_service_pb';
 import { useConfirmDiscard } from '../../../hooks/useConfirmDiscard';
 import { formatLocaleNumber } from '../../../utilities/format';
-import { getSectionUrl, getSubscriptionViewUrl } from '../../../utilities/maasGovernanceNavigation';
+import { useCatalogPages } from '../../catalogPages';
+import { getSubscriptionViewUrl } from '../../../utilities/maasGovernanceNavigation';
 import { fieldErrorsOf } from '../../../validation';
 import type { SubscriptionModelEntry } from '../hooks/useSubscriptionModels';
 import { entryKey, entryModelId, useSubscriptionModels } from '../hooks/useSubscriptionModels';
@@ -149,6 +150,7 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
   draft,
 }) => {
   const navigate = useNavigate();
+  const { subscriptionsPath } = useCatalogPages();
   const { data: clusters } = useClusterList();
   const [statusModelId, setStatusModelId] = useState<string>();
   const [pickerFocusModelId, setPickerFocusModelId] = useState<string>();
@@ -265,7 +267,7 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
   });
   const [initialValues] = useState(formValues);
   const isDirty = formValues !== initialValues;
-  const leave = () => navigate(returnTo ?? getSectionUrl('subscriptions'));
+  const leave = () => navigate(returnTo ?? subscriptionsPath);
   const [requestLeave, discardModal] = useConfirmDiscard(isDirty && !isSubmitting, leave);
 
   const canSubmit =
@@ -361,7 +363,7 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
       }
       // A created subscription replaces its create form in history, so Back doesn't land on it, empty.
       // The notification center says how the write went (useBackgroundWrites).
-      navigate(returnTo ?? getSectionUrl('subscriptions'), { replace: !isEditing });
+      navigate(returnTo ?? subscriptionsPath, { replace: !isEditing });
     } catch (e) {
       const error = describeError(e);
       const taken =
@@ -625,8 +627,8 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
             {createdEarlier ? (
               <>
                 An earlier submit from this form already created subscription{' '}
-                <Link to={getSubscriptionViewUrl(createdEarlier)}>{createdEarlier}</Link>. Open it, or start a new
-                create.
+                <Link to={getSubscriptionViewUrl(createdEarlier, subscriptionsPath)}>{createdEarlier}</Link>. Open it,
+                or start a new create.
               </>
             ) : (
               submitError

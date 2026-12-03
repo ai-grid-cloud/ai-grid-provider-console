@@ -10,7 +10,7 @@
 // (useModels.ts).
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Label, LabelGroup, Stack, ToolbarItem } from '@patternfly/react-core';
+import { Button, Label, LabelGroup, Skeleton, Stack, ToolbarItem } from '@patternfly/react-core';
 import { ExpandableRowContent, Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import type { ThProps } from '@patternfly/react-table';
 import { RefreshButton } from '../../components/RefreshButton';
@@ -20,9 +20,11 @@ import { SimpleMenuActions } from '../../components/SimpleMenuActions';
 import { EmptyListState } from '../../components/states/EmptyListState';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { ToolbarSearch } from '../../components/ToolbarSearch';
+import { TableSkeletonRows } from '../../components/TableSkeletonRows';
 import { TableEmptyRow } from '../../components/TableEmptyRow';
 import { useConsoleSession } from '../../context/useConsoleSession';
 import { EMPTY_VALUE } from '../../utilities/format';
+import { useCatalogPages } from '../catalogPages';
 import { modelPath } from './modelUtils';
 import { ModelClustersTable } from './ModelClustersTable';
 import { ClusterLoadNote } from './ClusterLoadNote';
@@ -55,10 +57,11 @@ const STATUS_COLUMN = columns.findIndex((c) => c.label === 'Status');
 
 export const ModelsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { data: models, loaded, error, refresh } = useModelList();
+  const { data: models, loaded, error, isFetching, refresh } = useModelList();
   const clusterList = useClusterList();
   const clusters = clusterList.data;
   const { user } = useConsoleSession();
+  const { modelsPath, showSkeleton = false } = useCatalogPages();
   const canWrite = !!user?.isProviderAdmin;
   const [filter, setFilter] = useState('');
   const [sortBy, setSortBy] = useState<{ index: number; direction: 'asc' | 'desc' }>({
@@ -103,7 +106,7 @@ export const ModelsPage: React.FC = () => {
   }
 
   const deployButton = canWrite ? (
-    <Button component={(props) => <Link {...props} to="/models/deploy" />}>Deploy model</Button>
+    <Button component={(props) => <Link {...props} to={`${modelsPath}/deploy`} />}>Deploy model</Button>
   ) : null;
 
   const sortParams = (index: number): ThProps['sort'] => ({
@@ -113,7 +116,7 @@ export const ModelsPage: React.FC = () => {
   });
 
   const body = () => {
-    if (models.length === 0) {
+    if (loaded && models.length === 0) {
       return (
         <EmptyListState title="No models" action={deployButton}>
           To serve models on clusters in the AI grid, deploy one.
@@ -122,9 +125,10 @@ export const ModelsPage: React.FC = () => {
     }
     return (
       <Stack hasGutter>
-        <ClusterLoadNote clusters={clusterList} />
+        {loaded && <ClusterLoadNote clusters={clusterList} />}
         <PaginatedTable
           rows={rows}
+          isLoading={!loaded}
           toolbar={
             <>
               <ToolbarSearch
@@ -133,9 +137,17 @@ export const ModelsPage: React.FC = () => {
                 value={filter}
                 onChange={setFilter}
               />
-              {deployButton && <ToolbarItem>{deployButton}</ToolbarItem>}
+              {canWrite && (
+                <ToolbarItem>
+                  {loaded ? deployButton : <Skeleton aria-hidden="true" width="8rem" height="2.25rem" />}
+                </ToolbarItem>
+              )}
               <ToolbarItem>
-                <RefreshButton onRefresh={() => void refresh()} />
+                <RefreshButton
+                  onRefresh={() => void refresh()}
+                  isDisabled={!loaded}
+                  isRefreshing={showSkeleton && loaded && isFetching}
+                />
               </ToolbarItem>
             </>
           }
@@ -153,7 +165,23 @@ export const ModelsPage: React.FC = () => {
                   {canWrite && <Th screenReaderText="Actions" />}
                 </Tr>
               </Thead>
-              {rows.length === 0 ? (
+              {!loaded ? (
+                <Tbody>
+                  <TableSkeletonRows>
+                    <Td />
+                    {columns.map(({ label }) => (
+                      <Td key={label} dataLabel={label}>
+                        <Skeleton fontSize="md" width="75%" />
+                      </Td>
+                    ))}
+                    {canWrite && (
+                      <Td isActionCell>
+                        <Skeleton shape="circle" width="1rem" />
+                      </Td>
+                    )}
+                  </TableSkeletonRows>
+                </Tbody>
+              ) : rows.length === 0 ? (
                 <Tbody>
                   <TableEmptyRow
                     colSpan={columns.length + 1 + (canWrite ? 1 : 0)}
@@ -166,7 +194,7 @@ export const ModelsPage: React.FC = () => {
                   const title = titleOf(model);
                   const availability = availabilityOf(model);
                   const isExpanded = expanded.has(model.id);
-                  const edit = canWrite ? () => navigate(`${modelPath(model)}/edit`) : undefined;
+                  const edit = canWrite ? () => navigate(`${modelPath(model, modelsPath)}/edit`) : undefined;
                   return (
                     <Tbody key={model.id} isExpanded={isExpanded}>
                       <Tr isContentExpanded={isExpanded} isControlRow>
@@ -181,7 +209,7 @@ export const ModelsPage: React.FC = () => {
                           }}
                         />
                         <Td dataLabel="Name">
-                          <Link to={modelPath(model)}>{title}</Link>
+                          <Link to={modelPath(model, modelsPath)}>{title}</Link>
                         </Td>
                         <Td dataLabel="Model" modifier="breakWord">
                           {model.modelName ?? EMPTY_VALUE}
@@ -214,8 +242,16 @@ export const ModelsPage: React.FC = () => {
                               testId={`model-actions-${model.id}`}
                               ariaLabel={`Actions for ${title}`}
                               dropdownItems={[
-                                { key: 'view', label: 'View details', onClick: () => navigate(modelPath(model)) },
-                                { key: 'edit', label: 'Edit', onClick: () => navigate(`${modelPath(model)}/edit`) },
+                                {
+                                  key: 'view',
+                                  label: 'View details',
+                                  onClick: () => navigate(modelPath(model, modelsPath)),
+                                },
+                                {
+                                  key: 'edit',
+                                  label: 'Edit',
+                                  onClick: () => navigate(`${modelPath(model, modelsPath)}/edit`),
+                                },
                                 { isSpacer: true },
                                 {
                                   key: 'delete',
@@ -261,6 +297,7 @@ export const ModelsPage: React.FC = () => {
         onRetry={() => void refresh()}
         subject="Models"
         loadingLabel="Loading models"
+        showWhileLoading={showSkeleton}
       >
         {body()}
       </PageStateSection>

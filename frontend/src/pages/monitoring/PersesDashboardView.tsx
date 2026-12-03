@@ -9,8 +9,10 @@ import { useMemo, useState } from 'react';
 // directly the panel had no layout.
 import '@patternfly/patternfly/components/DescriptionList/description-list.css';
 import { Flex, FlexItem, Stack, StackItem } from '@patternfly/react-core';
+import createCache from '@emotion/cache';
+import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { ChartsProvider, SnackbarProvider } from '@perses-dev/components';
 import type { BuiltinVariableDefinition, DashboardResource } from '@perses-dev/client';
 import {
@@ -41,7 +43,7 @@ import { useOrganizationNames } from './useOrganizationNames';
 import { hasOrganizationVariable, organizationLabels, withOrganizationNames } from './organizationVariable';
 import { clusterDetailsVariables, type ClusterLookup } from './clusterDetails';
 import { type PageTheme, usePageTheme } from './pageTheme';
-import { RelayDatasourceApi } from './persesDatasourceApi';
+import type { RelayDatasourceApi } from './persesDatasourceApi';
 import { pluginLoader } from './persesPlugins';
 import { patternFlyTheme } from './persesTheme';
 import { useRelaySessionCheck } from './relaySession';
@@ -50,11 +52,11 @@ import { useRelaySessionCheck } from './relaySession';
 // one for each of PatternFly's themes, built the first time the page shows in it.
 const themes: Partial<Record<PageTheme, ReturnType<typeof patternFlyTheme>>> = {};
 const themeFor = (mode: PageTheme) => (themes[mode] ??= patternFlyTheme(mode));
-const datasourceApi = new RelayDatasourceApi();
-// One cache for the page: switching tabs back reuses the answers until they're refetched.
-const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 0 } } });
+// OSAC publishes the per-document style nonce for federated components.
+const styleNonce = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content;
+const styleCache = styleNonce ? createCache({ key: 'ai-grid', nonce: styleNonce }) : undefined;
 
-type Props = { dashboard: DashboardResource };
+type Props = { dashboard: DashboardResource; datasourceApi: RelayDatasourceApi; queryClient: QueryClient };
 
 /**
  * Says when a list the dashboard reads beside its own data failed, as ClusterLoadNote does on the
@@ -112,11 +114,9 @@ const useBuiltinVariables = (dashboard: DashboardResource): BuiltinVariableDefin
  * (start, end, refresh, var-<name>) as Perses's own view and odh-dashboard keep them, so a reload or
  * a link with var-<name> opens it as it was.
  */
-const DashboardBody: React.FC<Props & { clusterDetails: string[]; clusterLookup: ClusterLookup }> = ({
-  dashboard,
-  clusterDetails,
-  clusterLookup,
-}) => {
+const DashboardBody: React.FC<
+  Omit<Props, 'queryClient'> & { clusterDetails: string[]; clusterLookup: ClusterLookup }
+> = ({ dashboard, datasourceApi, clusterDetails, clusterLookup }) => {
   const [timeZone, setTimeZone] = useState('local');
   const initialTimeRange = useInitialTimeRange(dashboard.spec.duration || '1h');
   const initialRefreshInterval = useInitialRefreshInterval(dashboard.spec.refreshInterval || '0s');
@@ -172,7 +172,7 @@ const DashboardBody: React.FC<Props & { clusterDetails: string[]; clusterLookup:
 };
 
 /** The dashboard's time range, refresh, variables and panels, in the page's light or dark theme. */
-const PersesDashboardView: React.FC<Props> = ({ dashboard }) => {
+const PersesDashboardView: React.FC<Props> = ({ dashboard, datasourceApi, queryClient }) => {
   const { muiTheme, chartsTheme } = themeFor(usePageTheme());
   // A 401 from the relay may be Perses's or a datasource's, not the session's: the console checks.
   useRelaySessionCheck(queryClient);
@@ -190,7 +190,7 @@ const PersesDashboardView: React.FC<Props> = ({ dashboard }) => {
   if (byOrganization && !organizations.loaded) {
     return <PageLoading label="Loading dashboard" />;
   }
-  return (
+  const content = (
     <Stack hasGutter>
       {byOrganization && organizations.error && (
         <StackItem>
@@ -225,6 +225,7 @@ const PersesDashboardView: React.FC<Props> = ({ dashboard }) => {
                       <DashboardBody
                         key={names}
                         dashboard={named}
+                        datasourceApi={datasourceApi}
                         clusterDetails={clusterDetails}
                         clusterLookup={clusterLookup}
                       />
@@ -238,6 +239,7 @@ const PersesDashboardView: React.FC<Props> = ({ dashboard }) => {
       </StackItem>
     </Stack>
   );
+  return styleCache ? <CacheProvider value={styleCache}>{content}</CacheProvider> : content;
 };
 
 export default PersesDashboardView;

@@ -1,22 +1,26 @@
 // Ported from krisv/ai-grid-cloud-provider-poc src/app/pages/tenants/TenantDetailsPage.tsx at 62319b8.
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { organizationDetailsPath, useOrganizationListPath } from './organizationPaths';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { SimpleMenuActions } from '../../components/SimpleMenuActions';
 import { useConsoleSession } from '../../context/useConsoleSession';
 import { OrganizationConfigurationDetails } from './OrganizationConfigurationDetails';
 import { organizationNotFound } from './organizationNotFound';
 import { useDeleteOrganization } from './useDeleteOrganization';
+import { useOrganizationNavigation } from './useOrganizationNavigation';
 import { useOrganization } from './useOrganizations';
 
 export const OrganizationDetailsPage: React.FC = () => {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const listPath = useOrganizationListPath();
+  const navigateWithNotice = useOrganizationNavigation();
   const { data: organization, loaded, error, refresh } = useOrganization(id);
   const { user } = useConsoleSession();
   const [confirmDelete, deleteModal] = useDeleteOrganization({
     refresh: () => void refresh(),
-    onDeleted: () => navigate('/organizations'),
+    onDeleted: (notice) => navigateWithNotice(listPath, notice),
   });
 
   const actions = organization && user?.isProviderAdmin && (
@@ -28,7 +32,7 @@ export const OrganizationDetailsPage: React.FC = () => {
         {
           key: 'edit',
           label: 'Edit',
-          onClick: () => navigate(`/organizations/${encodeURIComponent(id)}/edit`),
+          onClick: () => navigate(`${organizationDetailsPath(listPath, id)}/edit`),
         },
         { isSpacer: true },
         { key: 'delete', label: 'Delete', isDanger: true, onClick: () => confirmDelete(organization) },
@@ -44,7 +48,7 @@ export const OrganizationDetailsPage: React.FC = () => {
         breadcrumb={
           <Breadcrumb>
             <BreadcrumbItem>
-              <Link to="/organizations">Organizations</Link>
+              <Link to={listPath}>Organizations</Link>
             </BreadcrumbItem>
             <BreadcrumbItem isActive>{organization?.name ?? id}</BreadcrumbItem>
           </Breadcrumb>
@@ -55,7 +59,7 @@ export const OrganizationDetailsPage: React.FC = () => {
         subject="Organizations"
         object="organization"
         loadingLabel="Loading organization"
-        notFound={organizationNotFound(id)}
+        notFound={organizationNotFound(id, listPath)}
       >
         {organization && <OrganizationConfigurationDetails organization={organization} variant="details" />}
       </PageStateSection>

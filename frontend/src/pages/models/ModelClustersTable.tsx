@@ -9,6 +9,7 @@
 // The design's progress stepper isn't here: the backend doesn't report the LLMInferenceService's
 // condition tree, so the dialog shows what it does report.
 import { useState } from 'react';
+import { clusterDetailsPath, useClusterPages } from '../clusters/clusterPages';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -84,6 +85,7 @@ const ClusterStatusModal: React.FC<{
   region: string;
   onClose: () => void;
 }> = ({ model, status, site, region, onClose }) => {
+  const { listPath } = useClusterPages();
   const word = clusterStatus(status);
   const gitMessage = gitStatusMessage[word as keyof typeof gitStatusMessage];
   const row = (term: string, value: React.ReactNode) => (
@@ -107,7 +109,7 @@ const ClusterStatusModal: React.FC<{
         </Title>
         <p>
           <strong>Model status</strong> on cluster{' '}
-          <Link to={`/clusters/${encodeURIComponent(status.cluster)}`}>{status.cluster}</Link>
+          <Link to={clusterDetailsPath(listPath, status.cluster)}>{status.cluster}</Link>
         </p>
       </ModalHeader>
       <ModalBody>
@@ -133,6 +135,7 @@ export const ModelClustersTable: React.FC<Props> = ({ model, clusters, isNested,
   // The open dialog's cluster, not its entry: each poll brings new entries, and the dialog shows the
   // current one, or closes when the model no longer has the cluster or its state. Closing forgets
   // the cluster, so a poll that brings it back doesn't open the dialog again without a click.
+  const { listPath } = useClusterPages();
   const [openCluster, setOpenCluster] = useState<string>();
   const open = model.clusters.find((c) => c.cluster === openCluster && c.state);
   if (openCluster && !open) {
@@ -167,7 +170,7 @@ export const ModelClustersTable: React.FC<Props> = ({ model, clusters, isNested,
           {rows.map(({ cluster, status }) => (
             <Tr key={cluster} resetOffset={isNested}>
               <Td dataLabel="Cluster">
-                <Link to={`/clusters/${encodeURIComponent(cluster)}`}>{cluster}</Link>
+                <Link to={clusterDetailsPath(listPath, cluster)}>{cluster}</Link>
               </Td>
               <Td dataLabel="Site">{siteOf(clusters, cluster)}</Td>
               <Td dataLabel="Region">{regionOf(clusters, cluster)}</Td>

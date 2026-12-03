@@ -1,8 +1,11 @@
 // Ported from krisv/ai-grid-cloud-provider-poc src/app/__tests__/clusters.test.tsx at 62319b8.
 // The PoC drives a fake ACM Hub through its backend; here the same cases run on
 // MockConsoleService, and the BFF's PATCH is covered by bff/internal/api tests.
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { ClusterPagesContext } from '../pages/clusters/clusterPages';
+import { TestApp } from './TestApp';
 import { ServiceError } from '../api/ConsoleService';
 import { create } from '@bufbuild/protobuf';
 import { fakeClients } from '../api/connect/testing';
@@ -19,7 +22,7 @@ import { notificationsKey, watchesKey } from '../notifications/storageKeys';
 import { AI_GRID_SUMMARY } from '../pages/clusters/clusterInfo';
 import { EMPTY_VALUE } from '../utilities/format';
 import { transportFor } from './connectClusters';
-import { renderAt } from './render';
+import { deferred, renderAt } from './render';
 
 const cluster = (name: string, status: GridCluster['status'], labels: Record<string, string> = {}): GridCluster => {
   const aiGridEnabled = labels['ai-grid/enabled'] === 'true';
@@ -73,6 +76,49 @@ const add = async (user: User, cluster: string) => {
   return modal;
 };
 
+it('keeps the Grid clusters headers and visible rows through loading and refresh', async () => {
+  const service = serviceWith(hubClusters());
+  const list = service.listClusters;
+  const first = deferred<void>();
+  service.listClusters = async () => {
+    await first.promise;
+    return list();
+  };
+  const user = userEvent.setup();
+  render(
+    <ClusterPagesContext.Provider value={{ listPath: '/clusters', title: 'Grid clusters', showSkeleton: true }}>
+      <MemoryRouter initialEntries={['/clusters']}>
+        <TestApp service={service} />
+      </MemoryRouter>
+    </ClusterPagesContext.Provider>,
+  );
+
+  const table = await screen.findByRole('grid', { name: 'AI grid clusters' });
+  expect(screen.getByRole('heading', { name: 'Grid clusters', level: 1 })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading clusters');
+  const headers = within(table).getAllByRole('columnheader');
+  expect(within(table).getByRole('columnheader', { name: 'Actions' })).toBeVisible();
+  expect(table.querySelector('tbody tr[aria-hidden="true"]')).toHaveProperty('cells.length', 10);
+
+  await act(async () => first.resolve());
+  const rowLink = await within(table).findByRole('link', { name: 'cluster-a' });
+  expect(within(table).getAllByRole('columnheader')).toEqual(headers);
+  expect(within(table).getByRole('button', { name: 'Add cluster-c to AI grid' })).toBeVisible();
+  expect(within(table).getByRole('button', { name: 'Actions for cluster-a' })).toBeVisible();
+
+  const next = deferred<void>();
+  service.listClusters = async () => {
+    await next.promise;
+    return list();
+  };
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(rowLink).toBeVisible();
+  expect(screen.getByRole('progressbar', { name: 'Refreshing' })).toBeVisible();
+  expect(table.querySelector('tbody tr[aria-hidden="true"]')).toBeNull();
+  await act(async () => next.resolve());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+});
+
 it('lists live Hub states, includes AI grid navigation and enrolls with a label-only PATCH', async () => {
   const user = userEvent.setup();
   const service = serviceWith(hubClusters());
@@ -110,7 +156,7 @@ it('removes a member from AI grid after a confirmation', async () => {
   renderAt('/clusters', service);
   await pick(user, 'cluster-a', 'Remove from AI grid');
   const modal = await screen.findByTestId('cluster-membership-modal');
-  expect(modal).toHaveTextContent('Remove cluster-a from AI grid?');
+  expect(modal).toHaveAccessibleName('Remove cluster-a from AI grid?');
   // A remote cluster also leaves the cross-cluster network.
   expect(modal).toHaveTextContent('The cluster is also disconnected from the other AI grid clusters.');
   expect(modal).toHaveTextContent(

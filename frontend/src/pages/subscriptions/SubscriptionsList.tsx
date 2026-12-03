@@ -13,6 +13,7 @@ import { PageStateSection } from '../../components/states/PageStateSection';
 import { useConsoleSession } from '../../context/useConsoleSession';
 import type { Subscription } from '../../gen/ai_grid/v1/subscription_type_pb';
 import { getSubscriptionCreateUrl } from '../../utilities/maasGovernanceNavigation';
+import { useCatalogPages } from '../catalogPages';
 import type { SubscriptionsFilterDataType } from './allSubscriptions/const';
 import { initialSubscriptionsFilterData, SubscriptionsFilterOptions } from './allSubscriptions/const';
 import type { ModelsState } from './allSubscriptions/ExpandedModelsPanel';
@@ -24,13 +25,13 @@ import { displayNameOf } from '../models/modelView';
 import { useModelsByIds, useOrganizations, useSubscriptionList } from './useSubscriptions';
 
 export const SubscriptionsList: React.FC = () => {
-  const { data: subscriptions, loaded, error, refresh: refreshSubscriptions } = useSubscriptionList();
+  const { data: subscriptions, loaded, error, isFetching, refresh: refreshSubscriptions } = useSubscriptionList();
   // Only the models the listed subscriptions name (Models/List filtered by their ids), not the fleet.
   const modelIds = useMemo(() => modelIdsOf(subscriptions), [subscriptions]);
   const { data: models, loaded: modelsLoaded, error: modelsError, refresh: refreshModels } = useModelsByIds(modelIds);
   const { data: organizations, known: organizationsKnown } = useOrganizations();
   const { user } = useConsoleSession();
-  /** UI hint only; the backend enforces authorization. */
+  const { subscriptionsPath, showSkeleton = false } = useCatalogPages();
   const canWrite = !!user?.isProviderAdmin;
   const refresh = useCallback(() => {
     void refreshSubscriptions();
@@ -81,7 +82,7 @@ export const SubscriptionsList: React.FC = () => {
   }, [subscriptions, models, filterData]);
 
   const body = () => {
-    if (subscriptions.length === 0) {
+    if (loaded && subscriptions.length === 0) {
       return (
         <EmptyListState
           title="No subscriptions"
@@ -90,7 +91,7 @@ export const SubscriptionsList: React.FC = () => {
             canWrite && (
               <Button
                 variant="primary"
-                component={(props) => <Link {...props} to={getSubscriptionCreateUrl()} />}
+                component={(props) => <Link {...props} to={getSubscriptionCreateUrl(subscriptionsPath)} />}
                 data-testid="create-subscription-button"
               >
                 Create subscription
@@ -104,7 +105,7 @@ export const SubscriptionsList: React.FC = () => {
     }
     return (
       <Stack hasGutter>
-        {modelsState === 'failed' && (
+        {loaded && modelsState === 'failed' && (
           <StackItem>
             <Alert
               isInline
@@ -121,6 +122,7 @@ export const SubscriptionsList: React.FC = () => {
         <StackItem>
           <SubscriptionsTable
             subscriptions={filteredSubscriptions}
+            isLoading={!loaded}
             organizationOf={organizationOf}
             models={models}
             modelsState={modelsState}
@@ -131,6 +133,8 @@ export const SubscriptionsList: React.FC = () => {
                 onFilterUpdate={onFilterUpdate}
                 canWrite={canWrite}
                 onRefresh={refresh}
+                isLoading={!loaded}
+                isRefreshing={showSkeleton && loaded && isFetching}
               />
             }
             canWrite={canWrite}
@@ -151,6 +155,7 @@ export const SubscriptionsList: React.FC = () => {
         onRetry={refresh}
         subject="Subscriptions"
         loadingLabel="Loading subscriptions"
+        showWhileLoading={showSkeleton}
       >
         {body()}
       </PageStateSection>

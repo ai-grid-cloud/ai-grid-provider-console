@@ -54,6 +54,13 @@ describe('patternFlyTheme', () => {
     },
   );
 
+  it.each(['light', 'dark'] as const)('uses the floating surface for Monitoring autocomplete menus (%s)', (mode) => {
+    const { muiTheme } = patternFlyTheme(mode, 2026);
+    expect(muiTheme.components?.MuiAutocomplete?.styleOverrides?.paper).toMatchObject({
+      backgroundColor: 'var(--pf-t--global--background--color--floating--default)',
+    });
+  });
+
   it("has a dark variant for PatternFly's dark theme, with light text on the canvas", () => {
     const { muiTheme, chartsTheme } = patternFlyTheme('dark', 2026);
     expect(muiTheme.palette.mode).toBe('dark');

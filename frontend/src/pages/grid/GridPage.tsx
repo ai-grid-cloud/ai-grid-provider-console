@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Divider, Flex, Stack } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
 import { ServiceError } from '../../api/ConsoleService';
-import { useModelList } from '../models/useModels';
+import type { useModelList } from '../models/useModels';
 import type { FleetCluster } from './GridFleetView';
 import { RefreshButton } from '../../components/RefreshButton';
 import { RelativeTime } from '../../components/RelativeTime';
@@ -19,6 +19,10 @@ import { tileLayerConfig } from './tiles';
 type Props = {
   /** The map's AI grid members, loaded by AiGridPage. */
   map: MapInventory;
+  models?: ReturnType<typeof useModelList>;
+  title?: string;
+  loadingContent?: React.ReactNode;
+  nextPage: { to: string; label: string };
 };
 
 /** The map's clusters: the AI grid members, when they were read, and how to read them again. */
@@ -37,20 +41,22 @@ const modelsErrorOf = (err: Error) =>
     ? 'Models are not available on this AI grid backend.'
     : err.message;
 
-export const GridPage: React.FC<Props> = ({ map }) => {
-  const { data: models, error: modelsLoadError, refresh: refreshModels } = useModelList();
-  const { config, configError } = useConsoleSession();
+export const GridPage: React.FC<Props> = ({ map, models, title = 'AI grid', loadingContent, nextPage }) => {
+  const { config, configError, reloadConfig } = useConsoleSession();
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([map.refresh(), refreshModels()]);
-    setRefreshing(false);
+    try {
+      await Promise.all([map.refresh(), models?.refresh(), configError && reloadConfig?.()]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   // Until the config loads there is no basemap; if it can't be read, the map says tiles are unavailable. An empty tile URL draws the bundled land outline.
   const tiles = config ? tileLayerConfig(config) : configError ? null : undefined;
-  const modelsError = modelsLoadError && modelsErrorOf(modelsLoadError);
+  const modelsError = models?.error && modelsErrorOf(models.error);
   const updatedAt = map.updatedAt ? new Date(map.updatedAt).toISOString() : undefined;
 
   // One toolbar row: when the data was read with its Refresh beside it, as one group, then a
@@ -69,10 +75,10 @@ export const GridPage: React.FC<Props> = ({ map }) => {
             Updated <RelativeTime time={updatedAt} />
           </SubtleText>
         )}
-        <RefreshButton onRefresh={() => void refresh()} isRefreshing={!map.loaded || refreshing} />
+        <RefreshButton onRefresh={() => void refresh()} isDisabled={!map.loaded} isRefreshing={refreshing} />
       </Flex>
       <Divider orientation={{ default: 'vertical' }} />
-      <Link to="/monitoring">View monitoring</Link>
+      <Link to={nextPage.to}>{nextPage.label}</Link>
     </Flex>
   );
 
@@ -80,7 +86,7 @@ export const GridPage: React.FC<Props> = ({ map }) => {
   // or switch to, even if an earlier answer is still held (a backend redeployed without it).
   return (
     <PageStateSection
-      title="AI grid"
+      title={title}
       description="The AI grid connects your OpenShift clusters into a unified network to serve models and route traffic across locations."
       headerAction={toolbar}
       loaded={map.loaded}
@@ -90,11 +96,14 @@ export const GridPage: React.FC<Props> = ({ map }) => {
       object="AI grid clusters"
       notAvailableTitle="The AI grid map is not available on this AI grid backend"
       loadingLabel="Loading AI grid"
+      showWhileLoading={loadingContent !== undefined}
     >
       <Stack hasGutter>
-        {map.clusters && (
-          <GridFleetView clusters={map.clusters} models={models} modelsError={modelsError} tiles={tiles} />
-        )}
+        {!map.loaded
+          ? loadingContent
+          : map.clusters && (
+              <GridFleetView clusters={map.clusters} models={models?.data} modelsError={modelsError} tiles={tiles} />
+            )}
       </Stack>
     </PageStateSection>
   );

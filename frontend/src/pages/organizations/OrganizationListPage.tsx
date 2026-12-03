@@ -2,18 +2,21 @@
 // Adapted from OSAC osac-ui/libs/ui-components/src/components/Tenant/TenantListPage.tsx
 // and TenantActionsMenu.tsx at commit 8cb0a227e45cc9b17421b6e79ce493ed370ebd5d.
 import { useMemo, useState } from 'react';
-import { Button, ToolbarItem } from '@patternfly/react-core';
+import { Button, Skeleton, ToolbarItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import type { ThProps } from '@patternfly/react-table';
 import { Link, useNavigate } from 'react-router-dom';
+import { organizationDetailsPath, useOrganizationListPath } from './organizationPaths';
 import { RefreshButton } from '../../components/RefreshButton';
 import { EmptyListState } from '../../components/states/EmptyListState';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { PaginatedTable } from '../../components/PaginatedTable';
 import { SimpleMenuActions } from '../../components/SimpleMenuActions';
 import { ToolbarSearch } from '../../components/ToolbarSearch';
+import { TableSkeletonRows } from '../../components/TableSkeletonRows';
 import { TableEmptyRow } from '../../components/TableEmptyRow';
 import { useConsoleSession } from '../../context/useConsoleSession';
+import { useNotifications } from '../../notifications/useNotifications';
 import { EMPTY_VALUE } from '../../utilities/format';
 import { MissingLabel } from '../../components/MissingLabel';
 import { NO_IDENTITY_PROVIDER, NO_IDENTITY_PROVIDER_REASON, type OrganizationView } from './organizationView';
@@ -34,14 +37,19 @@ const columns: Column[] = [
 
 export const OrganizationListPage: React.FC = () => {
   const navigate = useNavigate();
-  const { data: organizations, loaded, error, refresh } = useOrganizationList();
+  const listPath = useOrganizationListPath();
+  const { data: organizations, loaded, error, isFetching, refresh } = useOrganizationList();
   const { user } = useConsoleSession();
   const canWrite = !!user?.isProviderAdmin;
+  const { notify } = useNotifications();
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<{ index: number; direction: 'asc' | 'desc' }>({ index: 0, direction: 'asc' });
   const [confirmDelete, deleteModal] = useDeleteOrganization({
     refresh: () => void refresh(),
-    onDeleted: () => void refresh(),
+    onDeleted: (notice) => {
+      notify(notice);
+      void refresh();
+    },
   });
 
   const rows = useMemo(() => {
@@ -53,7 +61,7 @@ export const OrganizationListPage: React.FC = () => {
   }, [organizations, search, sortBy]);
 
   const createButton = canWrite ? (
-    <Button component={(props) => <Link {...props} to="/organizations/create" />}>Create organization</Button>
+    <Button component={(props) => <Link {...props} to={`${listPath}/create`} />}>Create organization</Button>
   ) : null;
 
   const sortParams = (index: number): ThProps['sort'] => ({
@@ -63,7 +71,7 @@ export const OrganizationListPage: React.FC = () => {
   });
 
   const body = () => {
-    if (organizations.length === 0) {
+    if (loaded && organizations.length === 0) {
       return (
         <EmptyListState title="No organizations" action={createButton}>
           To give an organization's users access to models, create an organization.
@@ -74,6 +82,7 @@ export const OrganizationListPage: React.FC = () => {
       <>
         <PaginatedTable
           rows={rows}
+          isLoading={!loaded}
           toolbar={
             <>
               <ToolbarSearch
@@ -82,9 +91,17 @@ export const OrganizationListPage: React.FC = () => {
                 value={search}
                 onChange={setSearch}
               />
-              {createButton && <ToolbarItem>{createButton}</ToolbarItem>}
+              {canWrite && (
+                <ToolbarItem>
+                  {loaded ? createButton : <Skeleton aria-hidden="true" width="10rem" height="2.25rem" />}
+                </ToolbarItem>
+              )}
               <ToolbarItem>
-                <RefreshButton onRefresh={() => void refresh()} />
+                <RefreshButton
+                  onRefresh={() => void refresh()}
+                  isDisabled={!loaded}
+                  isRefreshing={loaded && isFetching}
+                />
               </ToolbarItem>
             </>
           }
@@ -102,9 +119,22 @@ export const OrganizationListPage: React.FC = () => {
                 </Tr>
               </Thead>
               <Tbody>
-                {rows.length === 0 ? (
+                {!loaded ? (
+                  <TableSkeletonRows>
+                    {columns.map(({ label }) => (
+                      <Td key={label} dataLabel={label}>
+                        <Skeleton fontSize="md" width="75%" />
+                      </Td>
+                    ))}
+                    {canWrite && (
+                      <Td isActionCell>
+                        <Skeleton shape="circle" width="1rem" />
+                      </Td>
+                    )}
+                  </TableSkeletonRows>
+                ) : rows.length === 0 ? (
                   <TableEmptyRow
-                    colSpan={columns.length + 1}
+                    colSpan={columns.length + (canWrite ? 1 : 0)}
                     body="Adjust your filters and try again."
                     onClear={() => setSearch('')}
                   />
@@ -112,7 +142,7 @@ export const OrganizationListPage: React.FC = () => {
                   pageRows.map((o) => (
                     <Tr key={o.id}>
                       <Td dataLabel="Organization" modifier="nowrap">
-                        <Link to={`/organizations/${encodeURIComponent(o.id)}`}>{o.name}</Link>
+                        <Link to={organizationDetailsPath(listPath, o.id)}>{o.name}</Link>
                       </Td>
                       <Td dataLabel="Primary domain" modifier="nowrap">
                         {o.domains[0] ?? EMPTY_VALUE}
@@ -136,12 +166,12 @@ export const OrganizationListPage: React.FC = () => {
                               {
                                 key: 'view',
                                 label: 'View details',
-                                onClick: () => navigate(`/organizations/${encodeURIComponent(o.id)}`),
+                                onClick: () => navigate(organizationDetailsPath(listPath, o.id)),
                               },
                               {
                                 key: 'edit',
                                 label: 'Edit',
-                                onClick: () => navigate(`/organizations/${encodeURIComponent(o.id)}/edit`),
+                                onClick: () => navigate(`${organizationDetailsPath(listPath, o.id)}/edit`),
                               },
                               { isSpacer: true },
                               { key: 'delete', label: 'Delete', isDanger: true, onClick: () => confirmDelete(o) },
@@ -170,6 +200,7 @@ export const OrganizationListPage: React.FC = () => {
         onRetry={() => void refresh()}
         subject="Organizations"
         loadingLabel="Loading organizations"
+        showWhileLoading
       >
         {body()}
       </PageStateSection>

@@ -20,6 +20,7 @@ export type Loaded<T> = {
   data: T;
   /** The answer has arrived (or failed) at least once. */
   loaded: boolean;
+  isFetching: boolean;
   /**
    * An answer (or a failure) has arrived since the page mounted: `data` is not only what the cache
    * kept from an earlier page, which may predate what the page shows next to it.
@@ -60,6 +61,7 @@ export const useLoaded = <R, T>(query: UseQueryResult<R, unknown>, select: (answ
   return {
     data,
     loaded: query.isFetched,
+    isFetching: query.isFetching,
     fresh: query.isFetchedAfterMount,
     error: loadErrorOf(answer !== undefined && data !== undefined, query.error),
     updatedAt: answer !== undefined ? query.dataUpdatedAt : undefined,

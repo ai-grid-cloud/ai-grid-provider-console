@@ -15,20 +15,23 @@ type Props = {
   /** The browser's transport by default; a test gives one, or one built with the console's interceptors. */
   transport?: Transport | TransportWith;
   checkSession: () => void;
+  /** A same-origin BFF prefix for a federated console page. */
+  baseUrl?: string;
+  queryClient?: QueryClient;
 };
 
-export const BackendProvider: React.FC<Props> = ({ children, transport, checkSession }) => {
-  const [client] = useState(() => new QueryClient());
+export const BackendProvider: React.FC<Props> = ({ children, transport, checkSession, baseUrl, queryClient }) => {
+  const [localClient] = useState(() => queryClient ?? new QueryClient());
   const used = useMemo(
     () =>
       typeof transport === 'function'
         ? transport([sessionCheck(checkSession)])
-        : (transport ?? createConsoleTransport({ checkSession })),
-    [transport, checkSession],
+        : (transport ?? createConsoleTransport({ checkSession, baseUrl })),
+    [transport, checkSession, baseUrl],
   );
   return (
     <TransportProvider transport={used}>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={queryClient ?? localClient}>{children}</QueryClientProvider>
     </TransportProvider>
   );
 };

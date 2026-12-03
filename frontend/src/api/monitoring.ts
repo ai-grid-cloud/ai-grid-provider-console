@@ -46,7 +46,12 @@ const carriedParam = (name: string) => name.startsWith('var-') || ['start', 'end
  * all in `project`, the one the relay reads: a link that names another project goes nowhere here,
  * and one that names none means the project of the dashboard it is in, which is `project` too.
  */
-export const monitoringLinkFor = (href: string, tabs: DashboardResource[], project: string): string | undefined => {
+export const monitoringLinkFor = (
+  href: string,
+  tabs: DashboardResource[],
+  project: string,
+  monitoringPath = '/monitoring',
+): string | undefined => {
   let url: URL;
   try {
     url = new URL(href, 'http://console.invalid');
@@ -78,5 +83,5 @@ export const monitoringLinkFor = (href: string, tabs: DashboardResource[], proje
   url.searchParams.forEach((value, key) => {
     if (carriedParam(key)) params.append(key, value);
   });
-  return `/monitoring?${params.toString()}`;
+  return `${monitoringPath}?${params.toString()}`;
 };

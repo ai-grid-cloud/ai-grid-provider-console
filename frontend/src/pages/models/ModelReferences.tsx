@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, List, ListItem } from '@patternfly/react-core';
+import { getSubscriptionViewUrl } from '../../utilities/maasGovernanceNavigation';
+import { useCatalogPages } from '../catalogPages';
 import { displayNameOf } from './modelView';
 import { useSubscriptionsUsingModel } from './useModels';
 
@@ -13,6 +15,7 @@ export const ReferencingSubscriptions: React.FC<{ modelId: string; onInUse?: (in
   modelId,
   onInUse,
 }) => {
+  const { subscriptionsPath } = useCatalogPages();
   const { data: using, loaded, error } = useSubscriptionsUsingModel(modelId);
   const inUse = loaded && !error && using.length > 0;
   useEffect(() => onInUse?.(inUse), [onInUse, inUse]);
@@ -25,7 +28,7 @@ export const ReferencingSubscriptions: React.FC<{ modelId: string; onInUse?: (in
       <List>
         {using.map((subscription) => (
           <ListItem key={subscription.id}>
-            <Link to={`/subscriptions/view/${encodeURIComponent(subscription.id)}`}>{displayNameOf(subscription)}</Link>
+            <Link to={getSubscriptionViewUrl(subscription.id, subscriptionsPath)}>{displayNameOf(subscription)}</Link>
           </ListItem>
         ))}
       </List>

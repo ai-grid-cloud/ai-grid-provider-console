@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { organizationDetailsPath, useOrganizationListPath } from './organizationPaths';
 import { Code } from '@connectrpc/connect';
 import { describeError } from '../../api/connect/errors';
-import { useNotifications } from '../../notifications/useNotifications';
+import { useOrganizationNavigation } from './useOrganizationNavigation';
 import { organizationSavedText } from '../../notifications/writeText';
 import {
   fieldErrorsOf,
@@ -71,8 +72,9 @@ const initialValues = (initial?: OrganizationView): FormValues =>
  */
 export const useOrganizationForm = (initial?: OrganizationView) => {
   const navigate = useNavigate();
+  const listPath = useOrganizationListPath();
   const writes = useOrganizationWrites();
-  const { notify } = useNotifications();
+  const navigateWithNotice = useOrganizationNavigation();
   const [start] = useState(() => initialValues(initial));
   const [values, setValues] = useState<FormValues>(start);
   const [saving, setSaving] = useState(false);
@@ -100,7 +102,7 @@ export const useOrganizationForm = (initial?: OrganizationView) => {
   const toSave: OrganizationInput = idpBlank ? { ...values, identityProvider: undefined } : values;
   const serverErrors = server ? currentServerErrors(server.errors, server.sent, values) : {};
 
-  const leave = () => navigate(initial ? `/organizations/${encodeURIComponent(initial.id)}` : '/organizations');
+  const leave = () => navigate(initial ? organizationDetailsPath(listPath, initial.id) : listPath);
 
   const save = async () => {
     const input = organizationInputSchema.safeParse({ ...values, identityProvider: idpToSend });
@@ -120,11 +122,12 @@ export const useOrganizationForm = (initial?: OrganizationView) => {
       // The save is complete when the backend answers (a Keycloak write, or its rollback), so the
       // notification center says it once, by the name the backend answered with, in answer to the
       // user's click. A refusal stays on the form.
-      notify({ variant: 'success', ...organizationSavedText(initial ? 'update' : 'create', saved), read: true });
       // A created organization replaces its create form in history, so Back doesn't land on it, empty.
-      navigate(initial ? `/organizations/${encodeURIComponent(initial.id)}` : '/organizations', {
-        replace: !initial,
-      });
+      navigateWithNotice(
+        initial ? organizationDetailsPath(listPath, initial.id) : listPath,
+        { variant: 'success', ...organizationSavedText(initial ? 'update' : 'create', saved), read: true },
+        { replace: !initial },
+      );
     } catch (err) {
       // Only an edit that sent another issuer than the stored one: adding a provider changes none.
       const issuerChanged = !!storedIdp && !!idpToSend && idpToSend.config.issuer !== storedIdp.config.issuer;

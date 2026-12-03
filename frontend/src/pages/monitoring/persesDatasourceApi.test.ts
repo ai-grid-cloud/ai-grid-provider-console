@@ -29,6 +29,21 @@ describe('RelayDatasourceApi', () => {
     expect(api.buildProxyUrl({ name: 'global' })).toBe('/perses/api/proxy/globaldatasources/global');
   });
 
+  it('uses the plugin API proxy for datasource reads and queries', async () => {
+    const prefix = '/api/plugin/ai-grid-provider-console/perses/api';
+    const fetchFn = answer([]);
+    const plugin = new RelayDatasourceApi(Date.now, prefix);
+    await plugin.listDatasources('p', 'PrometheusDatasource');
+    await plugin.listGlobalDatasources();
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([
+      `${prefix}/api/v1/projects/p/datasources?kind=PrometheusDatasource`,
+      `${prefix}/api/v1/globaldatasources`,
+    ]);
+    expect(plugin.buildProxyUrl({ project: 'p', name: 'thanos' })).toBe(
+      `${prefix}/proxy/projects/p/datasources/thanos`,
+    );
+  });
+
   it("refuses a datasource a dashboard defines, which the relay doesn't query", () => {
     expect(() => api.buildProxyUrl({ project: 'p', dashboard: 'd', name: 'thanos' })).toThrow(
       /defined in the dashboard/,

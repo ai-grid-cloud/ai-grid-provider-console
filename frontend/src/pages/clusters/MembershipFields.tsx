@@ -24,6 +24,7 @@ import type { ClusterRole } from '../../api/clusters';
 import { ReadOnlyField } from '../../components/ReadOnlyField';
 import { TypeaheadSelect } from '../../components/TypeaheadSelect';
 import { EMPTY_VALUE } from '../../utilities/format';
+import { clusterDetailsPath, useClusterPages } from './clusterPages';
 import { ClusterRolesList } from './ClusterRolesHelp';
 import { mapPositionOf, type ClusterView } from './clusterView';
 import { MapPositionHowSet } from './PositionHelp';
@@ -51,23 +52,17 @@ const MISSING_COORDINATES = 'Missing coordinates';
 
 /**
  * The cluster's coordinates, to copy. A cloud-region position says so and how a position is set.
- * Annotations the hub can't use point at the cluster page, which has the backend's message.
  */
 const MapPositionValue: React.FC<{ cluster: LocationCluster }> = ({ cluster }) => {
   const position = mapPositionOf(cluster);
   if (cluster.locationProblem) {
     return (
-      <Stack>
-        <span>
-          <Icon status="warning" isInline>
-            <ExclamationTriangleIcon />
-          </Icon>{' '}
-          Invalid coordinates
-        </span>
-        <span>
-          <Link to={`/clusters/${encodeURIComponent(cluster.name)}`}>View cluster details</Link> for more information.
-        </span>
-      </Stack>
+      <span>
+        <Icon status="warning" isInline>
+          <ExclamationTriangleIcon />
+        </Icon>{' '}
+        Invalid coordinates
+      </span>
     );
   }
   if (!position) {
@@ -181,36 +176,45 @@ export const LocationLabelField: React.FC<TextFieldProps> = ({
   error,
   isDisabled,
   cluster,
-}) => (
-  <FormGroup
-    label="Location label"
-    fieldId="cluster-location"
-    isRequired
-    labelHelp={
-      <Popover aria-label="Location label" maxWidth="24rem" bodyContent={<LocationLabelHelp cluster={cluster} />}>
-        <FormGroupLabelHelp aria-label="More info for the location label field" />
-      </Popover>
-    }
-  >
-    <TextInput
-      id="cluster-location"
-      value={value}
+}) => {
+  const { listPath } = useClusterPages();
+  return (
+    <FormGroup
+      label="Location label"
+      fieldId="cluster-location"
       isRequired
-      isDisabled={isDisabled}
-      validated={error ? 'error' : 'default'}
-      aria-describedby={error ? 'cluster-location-help' : undefined}
-      onChange={(_e, v) => onChange(v)}
-      onBlur={onBlur}
-    />
-    {error && (
-      <FormHelperText>
-        <HelperText id="cluster-location-help">
-          <HelperTextItem variant="error">{error}</HelperTextItem>
-        </HelperText>
-      </FormHelperText>
-    )}
-  </FormGroup>
-);
+      labelHelp={
+        <Popover aria-label="Location label" maxWidth="24rem" bodyContent={<LocationLabelHelp cluster={cluster} />}>
+          <FormGroupLabelHelp aria-label="More info for the location label field" />
+        </Popover>
+      }
+    >
+      <TextInput
+        id="cluster-location"
+        value={value}
+        isRequired
+        isDisabled={isDisabled}
+        validated={error ? 'error' : 'default'}
+        aria-describedby={error || cluster.locationProblem ? 'cluster-location-help' : undefined}
+        onChange={(_e, v) => onChange(v)}
+        onBlur={onBlur}
+      />
+      {(error || cluster.locationProblem) && (
+        <FormHelperText>
+          <HelperText id="cluster-location-help">
+            {error && <HelperTextItem variant="error">{error}</HelperTextItem>}
+            {cluster.locationProblem && (
+              <HelperTextItem variant="warning">
+                Invalid map coordinates.{' '}
+                <Link to={clusterDetailsPath(listPath, cluster.name)}>View cluster details</Link>.
+              </HelperTextItem>
+            )}
+          </HelperText>
+        </FormHelperText>
+      )}
+    </FormGroup>
+  );
+};
 
 type RoleFieldProps = {
   value: ClusterRole | '';
