@@ -87,14 +87,18 @@ spec:
             {{- if .Values.console.plugin.enabled }}
             # The federated descriptor and remote assets are public static files. The OSAC BFF
             # reaches the Keycloak-authenticated API on the BFF Service port below.
-            - --skip-auth-route=^(/readyz|/osac-plugin\.json|/mf-manifest\.json|/plugins/.*)$
+            # /oauth/callback is the hub OpenShift OAuth return URL: the browser arrives without
+            # a kube-auth-proxy session (otherwise silent hub login is circular).
+            - --skip-auth-route=^(/readyz|/oauth/callback|/osac-plugin\.json|/mf-manifest\.json|/plugins/.*)$
             {{- else }}
-            - --skip-auth-route=^/readyz$
+            - --skip-auth-route=^(/readyz|/oauth/callback)$
             {{- end }}
             # The browser's Connect calls to the backend (the BFF relays /ai_grid.v1.*): a call
             # without a valid session is 401, which the Connect client reads as Unauthenticated,
             # not a redirect to the login page, which fetch can't follow.
             - --api-route=^/ai_grid\.v1\.
+            # Hub OAuth callback must also skip API-route auth challenges on the proxy.
+            - --api-route=^/oauth/callback$
           env:
             # Created by hack/deploy.sh together with the OAuthClient.
             {{- $oauth := include "console.oauthSecretName" . }}
@@ -175,6 +179,35 @@ spec:
             {{- if .Values.console.plugin.caBundleConfigMapName }}
             - name: OIDC_CA_FILE
               value: /etc/ai-grid/oidc-ca/{{ .Values.console.plugin.caBundleKey }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.console.hubOAuth }}
+            {{- if .url }}
+            # Hub OpenShift OAuth for plugin-mode Perses (OSAC-8173): silent SSO via HUB_OAUTH_IDP.
+            - name: HUB_OAUTH_URL
+              value: {{ .url | quote }}
+            - name: HUB_OAUTH_CLIENT_ID
+              value: {{ required "console.hubOAuth.clientId is required with console.hubOAuth.url" .clientId | quote }}
+            - name: HUB_OAUTH_REDIRECT_URL
+              value: {{ required "console.hubOAuth.redirectUrl is required with console.hubOAuth.url" .redirectUrl | quote }}
+            {{- with .idp }}
+            - name: HUB_OAUTH_IDP
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .returnDefault }}
+            - name: HUB_OAUTH_RETURN_DEFAULT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .clientSecret }}
+            - name: HUB_OAUTH_CLIENT_SECRET
+              value: {{ .clientSecret | quote }}
+            {{- else if .existingSecret }}
+            - name: HUB_OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret | quote }}
+                  key: {{ .existingSecretKey | default "clientSecret" | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- with .Values.console.perses }}

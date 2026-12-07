@@ -92,6 +92,22 @@ console:
     # Optional ConfigMap containing the CA certificate for a private Keycloak issuer.
     caBundleConfigMapName: ""
     caBundleKey: ca.crt
+  # Hub OpenShift OAuth when this console runs as an OSAC UI plugin (OSAC-8173). The BFF
+  # exchanges the OSAC Keycloak session for a hub token used for Perses. Empty url disables it.
+  # OAuthClient redirect URIs must include redirectUrl (.../oauth/callback). See
+  # ai-grid-cluster-gitops scripts/osac-single-login for federation + secret handoff.
+  hubOAuth:
+    url: ""  # e.g. https://oauth-openshift.apps.<hub>
+    clientId: ""  # typically ai-grid-proxy
+    # Prefer existingSecret in production; clientSecret is for lab/bootstrap only.
+    clientSecret: ""
+    existingSecret: ""  # Secret with key existingSecretKey (default clientSecret)
+    existingSecretKey: clientSecret
+    idp: osac
+    # Public BFF callback, e.g. https://ai-grid-provider-console-<ns>.apps.../oauth/callback
+    redirectUrl: ""
+    # Absolute OSAC plugin URL (or path) after successful hub login.
+    returnDefault: ""
   # The Monitoring page's Perses (docs/bff.md, "The Perses relay"): its dashboard-*-admin
   # dashboards are the page's tabs. Empty url: Monitoring says it is not set up and names these.
   perses:

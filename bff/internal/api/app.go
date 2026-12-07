@@ -10,6 +10,7 @@ import (
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/backend"
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/config"
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/hub"
+	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/hubauth"
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/identity"
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/oidc"
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/perses"
@@ -37,6 +38,8 @@ type App struct {
 	perses *perses.Relay
 	// connect relays the browser's Connect calls to the backend's own RPCs; nil when it is off.
 	connect *relay.Relay
+	// hubAuth owns hub OpenShift OAuth for plugin mode (Perses caller token).
+	hubAuth *hubauth.Service
 }
 
 // NewApp assembles the application and configures OIDC validation in plugin mode.
@@ -67,6 +70,19 @@ func NewApp(cfg config.Config, logger *slog.Logger, client *backend.Client, hubC
 		}
 		app.oidc = validator
 	}
+	hubAuth, err := hubauth.New(hubauth.Config{
+		OAuthURL:      cfg.HubOAuthURL,
+		ClientID:      cfg.HubOAuthClientID,
+		ClientSecret:  cfg.HubOAuthClientSecret,
+		IdP:           cfg.HubOAuthIdP,
+		RedirectURL:   cfg.HubOAuthRedirectURL,
+		ReturnDefault: cfg.HubOAuthReturnDefault,
+		Logger:        logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("configure hub oauth: %w", err)
+	}
+	app.hubAuth = hubAuth
 	return app, nil
 }
 
@@ -108,6 +124,9 @@ func (a *App) handler(authenticate, authorize func(http.Handler) http.Handler, a
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthcheck", a.healthcheck)
 	root.HandleFunc("GET /readyz", a.readyz)
+	// Hub OAuth callback is public: the browser arrives from hub OpenShift OAuth
+	// without an OSAC Bearer. kube-auth-proxy must skip-auth this path on the Route.
+	root.HandleFunc("GET /oauth/callback", a.oauthCallback)
 	root.Handle(APIPrefix+"/", authenticate(authorize(api)))
 	// The Monitoring page's Perses calls use the same caller checks as the API.
 	root.Handle(perses.Prefix+"/", authenticate(authorize(http.HandlerFunc(a.relayPerses))))
@@ -129,13 +148,24 @@ func (a *App) handler(authenticate, authorize func(http.Handler) http.Handler, a
 
 // relayPerses forwards an allowed Perses call with the caller's own token (perses.Relay decides
 // which calls are allowed). Without a Perses server configured, Monitoring is off.
+// In plugin mode with hub OAuth enabled, Perses needs the hub OpenShift token, not the OSAC JWT.
 func (a *App) relayPerses(w http.ResponseWriter, r *http.Request) {
 	if a.perses == nil {
 		perses.WriteError(w, http.StatusNotFound, "monitoring is not configured on this console")
 		return
 	}
 	id, _ := identity.FromContext(r.Context())
-	a.perses.ServeHTTP(w, r.WithContext(perses.WithToken(r.Context(), id.Token())))
+	token := id.Token()
+	if a.isPlugin && a.hubAuth != nil && a.hubAuth.Enabled() {
+		subject := hubauth.SubjectKey(id.Token())
+		hubTok, ok := a.hubAuth.HubToken(subject)
+		if !ok {
+			a.writeHubAuthRequired(w, r, id.Token())
+			return
+		}
+		token = hubTok
+	}
+	a.perses.ServeHTTP(w, r.WithContext(perses.WithToken(r.Context(), token)))
 }
 
 // relayConnect forwards a Connect call to the backend with the caller's identity (relay.Relay

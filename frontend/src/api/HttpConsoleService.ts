@@ -2,6 +2,7 @@ import type { DashboardResource } from '@perses-dev/client';
 import type { ConsoleService } from './ConsoleService';
 import { RelayedError, ServiceError } from './ConsoleService';
 import { PERSES_API } from './monitoring';
+import { navigateIfHubAuthRequired } from './hubAuth';
 import type { ConsoleConfig, User } from './types';
 
 const API_PREFIX = '/api/v1';
@@ -46,9 +47,16 @@ export class HttpConsoleService implements ConsoleService {
       let message = `Request failed with status ${response.status}.`;
       try {
         // Perses's error shape, which the BFF's relay and its caller checks answer in too.
-        const payload = (await response.json()) as { message?: string };
+        // Plugin mode may also return HUB_AUTH_REQUIRED (+ authorizationUrl) for hub OAuth.
+        const payload = (await response.json()) as { message?: string; code?: string; authorizationUrl?: string };
+        if (navigateIfHubAuthRequired(payload)) {
+          throw new RelayedError(response.status, 'Hub authentication required');
+        }
         message = payload.message || message;
-      } catch {
+      } catch (err) {
+        if (err instanceof RelayedError) {
+          throw err;
+        }
         // keep the generic message
       }
       throw new RelayedError(response.status, message);

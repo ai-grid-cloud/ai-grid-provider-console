@@ -8,6 +8,7 @@ import { BackgroundWritesProvider } from '../notifications/BackgroundWritesProvi
 import { NotificationsProvider } from '../notifications/NotificationsProvider';
 import { NotificationWatcherProvider } from '../notifications/NotificationWatcherProvider';
 import { browserStorage } from '../utilities/signInAgain';
+import { ensureHubAuth } from './ensureHubAuth';
 import { PluginNotifications } from './PluginNotifications';
 import { PLUGIN_API_PREFIX, pluginConsoleService } from './pluginConsoleService';
 import { AI_GRID_PATH } from './pluginPaths';
@@ -23,6 +24,10 @@ const AIGridContextProvider: React.FC<React.PropsWithChildren> = ({ children }) 
   const loadUser = useCallback(async () => {
     const pending = request.current;
     const generation = ++pending.generation;
+    // Hub OpenShift OAuth (BFF): navigate away if the OSAC session has no hub token yet.
+    // Tokens stay on the BFF; the browser only follows authorizationUrl.
+    await ensureHubAuth();
+    if (pending.generation !== generation) return;
     let session: State;
     try {
       session = { user: await pluginConsoleService.getUser(), userLoaded: true };
