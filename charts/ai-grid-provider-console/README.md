@@ -143,10 +143,15 @@ helm list -A
 
 2. Set the chart values using the OSAC UI's actual Keycloak issuer and client ID.
    If the issuer uses a private CA, provide its PEM bundle via
-   `console.plugin.caBundleConfigMapName` and `console.plugin.caBundleKey`. For an
-   existing Helm release, update its owning values and set the console image to the tag
-   built above. This changes the console listener to plugin mode, so coordinate any
-   existing standalone use. For a fresh release, use the
+   `console.plugin.caBundleConfigMapName` and `console.plugin.caBundleKey` for the
+   BFF OIDC validator, **and** via `backend.trustedCABundle.configMapName` for the
+   backend's Keycloak Admin API calls (Organizations/Tenants). The backend expects
+   ConfigMap key `ca-bundle.crt` (copy from `keycloak-ca`'s `ca.crt` if needed).
+   Without the backend trust bundle, Tenants/List fails with a TLS error and the
+   OSAC UI shows "Unable to load organizations". For an existing Helm release,
+   update its owning values and set the console image to the tag built above. This
+   changes the console listener to plugin mode, so coordinate any existing
+   standalone use. For a fresh release, use the
    [cluster deployment setup](../../docs/dev-setup.md#deploy-to-a-cluster) to create the
    OpenShift OAuth and backend secrets. Add the plugin values via
    `HELM_ARGS="-f /path/to/ai-grid-plugin-values.yaml"` on `make deploy`.
@@ -157,6 +162,11 @@ helm list -A
        enabled: true
        oidcIssuerUrl: https://keycloak.example.com/realms/osac
        oidcClientId: osac-ui
+       caBundleConfigMapName: keycloak-ca
+       caBundleKey: ca.crt
+   backend:
+     trustedCABundle:
+       configMapName: ai-grid-keycloak-trusted-ca  # key must be ca-bundle.crt
    ```
 
 3. Add the following entry to the OSAC UI Helm release's `plugins` values. Preserve
