@@ -28,6 +28,10 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.console.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -217,9 +221,18 @@ spec:
             # reads one project, whose dashboards and datasources only provider admins may write.
             - name: PERSES_PROJECT
               value: {{ required "console.perses.project must be set with console.perses.url: the one Perses project Monitoring reads, whose dashboards and datasources only provider admins may write" .project | quote }}
+            {{- with .serverName }}
+            - name: PERSES_SERVER_NAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .caBundleConfigMapName }}
+            - name: PERSES_CA_FILE
+              value: {{ printf "/etc/ai-grid/hub-perses-ca/%s" (.caBundleKey | default "ca.crt") | quote }}
+            {{- else }}
             {{- with .caFile }}
             - name: PERSES_CA_FILE
               value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- end }}
@@ -256,11 +269,20 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
-          {{- if and .Values.console.plugin.enabled .Values.console.plugin.caBundleConfigMapName }}
+          {{- $oidcCA := and .Values.console.plugin.enabled .Values.console.plugin.caBundleConfigMapName }}
+          {{- $persesCA := and .Values.console.perses.url .Values.console.perses.caBundleConfigMapName }}
+          {{- if or $oidcCA $persesCA }}
           volumeMounts:
+            {{- if $oidcCA }}
             - name: oidc-ca
               mountPath: /etc/ai-grid/oidc-ca
               readOnly: true
+            {{- end }}
+            {{- if $persesCA }}
+            - name: hub-perses-ca
+              mountPath: /etc/ai-grid/hub-perses-ca
+              readOnly: true
+            {{- end }}
           {{- end }}
 
         # ai-grid-backend: owns every call to the hub API, Keycloak and
@@ -278,6 +300,9 @@ spec:
           args:
             - --listen-address=127.0.0.1:9090
             - --http-listen-address=127.0.0.1:8081
+            {{- if .Values.backend.kubeconfigSecretName }}
+            - --kubeconfig=/var/run/secrets/ai-grid-hub/kubeconfig
+            {{- end }}
           env:
             # Keycloak settings and credentials all come from one secret that
             # hack/deploy.sh creates from KEYCLOAK_URL, KEYCLOAK_REALM,
@@ -321,8 +346,14 @@ spec:
             {{- end }}
             {{- end }}
           {{- $trustedCA := include "console.trustedCABundleName" . }}
-          {{- if or .Values.backend.git.url $trustedCA }}
+          {{- $hubKC := .Values.backend.kubeconfigSecretName }}
+          {{- if or .Values.backend.git.url $trustedCA $hubKC }}
           volumeMounts:
+            {{- if $hubKC }}
+            - name: hub-kubeconfig
+              mountPath: /var/run/secrets/ai-grid-hub
+              readOnly: true
+            {{- end }}
             {{- if .Values.backend.git.url }}
             - name: git-token
               mountPath: /var/run/secrets/ai-grid-git
@@ -353,6 +384,14 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 10Mi
+        {{- if .Values.backend.kubeconfigSecretName }}
+        - name: hub-kubeconfig
+          secret:
+            secretName: {{ .Values.backend.kubeconfigSecretName | quote }}
+            items:
+              - key: kubeconfig
+                path: kubeconfig
+        {{- end }}
         {{- if .Values.backend.git.url }}
         # Required: in git mode the backend can't push without the token, so the pod waits for the
         # Secret instead of starting a backend that fails every write.
@@ -370,6 +409,14 @@ spec:
             items:
               - key: {{ .Values.console.plugin.caBundleKey }}
                 path: {{ .Values.console.plugin.caBundleKey }}
+        {{- end }}
+        {{- if and .Values.console.perses.url .Values.console.perses.caBundleConfigMapName }}
+        - name: hub-perses-ca
+          configMap:
+            name: {{ .Values.console.perses.caBundleConfigMapName | quote }}
+            items:
+              - key: {{ .Values.console.perses.caBundleKey | default "ca.crt" | quote }}
+                path: {{ .Values.console.perses.caBundleKey | default "ca.crt" | quote }}
         {{- end }}
         {{- with include "console.trustedCABundleName" . }}
         # Required, like the token: Go reads its CAs once per process, the first time it verifies a

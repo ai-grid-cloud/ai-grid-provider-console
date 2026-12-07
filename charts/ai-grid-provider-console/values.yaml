@@ -109,11 +109,14 @@ console:
     # Required with url: absolute OSAC plugin URL after hub login (https://<osac-ui>/…).
     # Post-callback redirects are limited to this URL's host (open-redirect guard).
     returnDefault: ""
+  # Extra pod hostAliases (lab: map hub API / Perses .svc names to a bastion forward or LB IP).
+  hostAliases: []
   # The Monitoring page's Perses (docs/bff.md, "The Perses relay"): its dashboard-*-admin
   # dashboards are the page's tabs. Empty url: Monitoring says it is not set up and names these.
   perses:
     # The hub's Perses server, such as the Cluster Observability Operator's:
     # https://perses.openshift-cluster-observability-operator.svc:8080
+    # Remote OSAC console via bastion forward: https://perses.…svc:18443 + hostAliases.
     url: ""
     # The one Perses project Monitoring reads (with the global datasources). Its PersesDashboards
     # whose names start with dashboard- and end with -admin (such as dashboard-1-model-admin) are
@@ -125,9 +128,15 @@ console:
     # PersesGlobalDatasources, and the global datasources must point only at the hub's own Thanos
     # and Loki.
     project: ""
+    # Expected TLS server name when the URL host differs (port-forward / hostAlias). Empty: URL host.
+    serverName: ""
+    # ConfigMap with the hub service CA (preferred over caFile when the console is not on the hub).
+    # Mounted at /etc/ai-grid/hub-perses-ca/<caBundleKey>; sets PERSES_CA_FILE to that path.
+    caBundleConfigMapName: ""
+    caBundleKey: ca.crt
     # The CA that verifies the server's certificate. The default is OpenShift's service CA, which
     # every pod gets next to its ServiceAccount token and which issues the Cluster Observability
-    # Operator's Perses certificate. Empty: the system roots.
+    # Operator's Perses certificate. Empty: the system roots. Ignored when caBundleConfigMapName is set.
     caFile: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
   # The Deploy model wizard (README.md, "Model hardware").
   models:
@@ -180,6 +189,9 @@ backend:
   # Created by hack/deploy.sh or bootstrap/60-console.sh. The container does not start without it,
   # which keeps the backend off its built-in default credentials.
   keycloakSecretName: ai-grid-backend-keycloak
+  # Optional: Secret with key kubeconfig for a remote ACM hub (console on OSAC mgmt, hub elsewhere).
+  # Mounted at /var/run/secrets/ai-grid-hub/kubeconfig and passed as --kubeconfig.
+  kubeconfigSecretName: ""
   # Let the backend patch ManagedClusters (Add to AI grid, Edit and Remove in the console). This
   # installs a ValidatingAdmissionPolicy that limits the backend's writes to the ai-grid/* and
   # location labels and the ai-grid/* annotations. Off: the backend only reads clusters.
