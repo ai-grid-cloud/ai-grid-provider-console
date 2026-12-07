@@ -121,7 +121,8 @@
               "then": {
                 "properties": {
                   "clientId": { "minLength": 1 },
-                  "redirectUrl": { "minLength": 1 }
+                  "redirectUrl": { "minLength": 1 },
+                  "returnDefault": { "minLength": 1 }
                 }
               }
             }

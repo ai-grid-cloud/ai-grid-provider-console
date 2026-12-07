@@ -6,8 +6,6 @@ package hubauth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,8 +36,9 @@ type Config struct {
 	IdP string
 	// RedirectURL is the public BFF callback, e.g. https://<console-route>/oauth/callback.
 	RedirectURL string
-	// ReturnDefault is the path (or absolute URL) after a successful callback when
-	// the flow did not record a returnTo.
+	// ReturnDefault is the absolute https URL (or path) after a successful callback when
+	// the flow did not record a returnTo. Absolute https is required in practice so
+	// post-callback redirects leave the BFF host for the OSAC UI plugin page.
 	ReturnDefault string
 	Logger        *slog.Logger
 	HTTPClient    *http.Client
@@ -57,10 +56,10 @@ func (c Config) Enabled() bool {
 // often reached via the OSAC plugin proxy while GET /oauth/callback hits the
 // BFF Route host directly — different origins cannot share a Set-Cookie.
 type pendingFlow struct {
-	Verifier  string
-	Subject   string
-	ReturnTo  string
-	ExpiresAt time.Time
+	Verifier     string
+	Subject      string // stable OSAC username (preferred_username)
+	ReturnTo     string
+	ExpiresAt    time.Time
 }
 
 // Service owns authorize URL construction, callback exchange, and the token cache.
@@ -86,11 +85,14 @@ func New(cfg Config) (*Service, error) {
 		s.log = slog.Default()
 		return s, nil
 	}
-	if _, err := url.Parse(cfg.OAuthURL); err != nil {
-		return nil, fmt.Errorf("hub oauth url: %w", err)
+	if err := requireHTTPSURL("hub oauth url", cfg.OAuthURL); err != nil {
+		return nil, err
 	}
-	if _, err := url.Parse(cfg.RedirectURL); err != nil {
-		return nil, fmt.Errorf("hub oauth redirect url: %w", err)
+	if err := requireHTTPSURL("hub oauth redirect url", cfg.RedirectURL); err != nil {
+		return nil, err
+	}
+	if err := validateReturnDefault(cfg.ReturnDefault); err != nil {
+		return nil, err
 	}
 	client := cfg.HTTPClient
 	if client == nil {
@@ -105,15 +107,23 @@ func New(cfg Config) (*Service, error) {
 	return s, nil
 }
 
+func requireHTTPSURL(name, raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return fmt.Errorf("%s must be an https URL with a host", name)
+	}
+	return nil
+}
+
 func (s *Service) Enabled() bool { return s != nil && s.cfg.Enabled() }
 
-// SubjectKey derives the cache key from the OSAC access token (sha256), not username.
-func SubjectKey(osacAccessToken string) string {
-	if osacAccessToken == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(osacAccessToken))
-	return hex.EncodeToString(sum[:])
+// SubjectKey is the hub-token cache key: the OSAC preferred_username (stable across
+// access-token refresh). Empty username yields no cache entry.
+func SubjectKey(username string) string {
+	return strings.ToLower(strings.TrimSpace(username))
 }
 
 // HubToken returns a cached hub token for the OSAC subject, if any.
@@ -147,13 +157,17 @@ type tokenResponse struct {
 	ExpiresIn   int    `json:"expires_in"`
 }
 
+type oauthUserInfo struct {
+	Name string `json:"name"`
+}
+
 // HandleStatus implements GET /api/v1/hub-auth.
-func (s *Service) HandleStatus(w http.ResponseWriter, r *http.Request, osacToken string) {
+func (s *Service) HandleStatus(w http.ResponseWriter, r *http.Request, username string) {
 	if !s.Enabled() {
 		writeJSON(w, http.StatusOK, StatusOK{OK: true})
 		return
 	}
-	subject := SubjectKey(osacToken)
+	subject := SubjectKey(username)
 	if subject == "" {
 		http.Error(w, "not authenticated", http.StatusUnauthorized)
 		return
@@ -162,8 +176,8 @@ func (s *Service) HandleStatus(w http.ResponseWriter, r *http.Request, osacToken
 		writeJSON(w, http.StatusOK, StatusOK{OK: true})
 		return
 	}
-	returnTo := sanitizeReturnTo(r.URL.Query().Get("returnTo"), s.cfg.ReturnDefault)
-	authURL, err := s.beginFlow(w, r, subject, returnTo)
+	returnTo := s.resolveReturnTo(r)
+	authURL, err := s.beginFlow(subject, returnTo)
 	if err != nil {
 		s.log.Error("hub oauth begin failed", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -174,6 +188,18 @@ func (s *Service) HandleStatus(w http.ResponseWriter, r *http.Request, osacToken
 		AuthorizationURL: authURL,
 		ReturnTo:         returnTo,
 	})
+}
+
+func (s *Service) resolveReturnTo(r *http.Request) string {
+	fallback := s.cfg.ReturnDefault
+	if raw := r.URL.Query().Get("returnTo"); raw != "" {
+		return sanitizeReturnTo(raw, fallback)
+	}
+	// Perses/XHR often omit returnTo; Prefer the OSAC UI Referer when it is an allowed origin.
+	if ref := strings.TrimSpace(r.Header.Get("Referer")); ref != "" {
+		return sanitizeReturnTo(ref, fallback)
+	}
+	return sanitizeReturnTo("", fallback)
 }
 
 // HandleCallback implements GET /oauth/callback (public).
@@ -200,6 +226,17 @@ func (s *Service) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "hub token exchange failed", http.StatusBadGateway)
 		return
 	}
+	hubUser, err := s.hubUsername(r.Context(), tr.AccessToken)
+	if err != nil {
+		s.log.Error("hub userinfo failed", "error", err)
+		http.Error(w, "hub identity lookup failed", http.StatusBadGateway)
+		return
+	}
+	if !identitiesMatch(flow.Subject, hubUser, s.cfg.IdP) {
+		s.log.Warn("hub oauth identity mismatch", "osacUser", flow.Subject, "hubUser", hubUser)
+		http.Error(w, "hub identity does not match OSAC user", http.StatusForbidden)
+		return
+	}
 	ttl := time.Duration(tr.ExpiresIn) * time.Second
 	if ttl <= 0 {
 		ttl = defaultCacheTTL
@@ -211,7 +248,7 @@ func (s *Service) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, flow.ReturnTo, http.StatusFound)
 }
 
-func (s *Service) beginFlow(_ http.ResponseWriter, _ *http.Request, subject, returnTo string) (string, error) {
+func (s *Service) beginFlow(subject, returnTo string) (string, error) {
 	verifier, err := generateCodeVerifier()
 	if err != nil {
 		return "", err
@@ -263,7 +300,7 @@ func (s *Service) takeFlow(state string) (pendingFlow, bool) {
 		return pendingFlow{}, false
 	}
 	if flow.ReturnTo == "" {
-		flow.ReturnTo = "/"
+		flow.ReturnTo = sanitizeReturnTo("", s.cfg.ReturnDefault)
 	}
 	return flow, true
 }
@@ -307,17 +344,83 @@ func (s *Service) exchangeCode(ctx context.Context, code, verifier string) (*tok
 	return &tr, nil
 }
 
-func sanitizeReturnTo(raw, fallback string) string {
-	if raw == "" {
-		if fallback != "" {
-			return fallback
-		}
-		return "/"
+func (s *Service) hubUsername(ctx context.Context, accessToken string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	userinfoURL := strings.TrimSuffix(s.cfg.OAuthURL, "/") + "/oauth/userinfo"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userinfoURL, nil)
+	if err != nil {
+		return "", err
 	}
-	// Absolute https URL (OSAC UI origin) or same-site relative path.
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("hub userinfo request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("hub userinfo returned HTTP %d", resp.StatusCode)
+	}
+	var info oauthUserInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		return "", fmt.Errorf("decode hub userinfo: %w", err)
+	}
+	if strings.TrimSpace(info.Name) == "" {
+		return "", fmt.Errorf("hub userinfo contained no name")
+	}
+	return strings.TrimSpace(info.Name), nil
+}
+
+// identitiesMatch checks the OSAC preferred_username against the hub OpenShift
+// user from userinfo. Federated IdPs often mint "<idp>:<username>".
+func identitiesMatch(osacUser, hubUser, idp string) bool {
+	osacUser = SubjectKey(osacUser)
+	hubUser = SubjectKey(hubUser)
+	if osacUser == "" || hubUser == "" {
+		return false
+	}
+	if osacUser == hubUser {
+		return true
+	}
+	idp = strings.ToLower(strings.TrimSpace(idp))
+	if idp != "" && hubUser == idp+":"+osacUser {
+		return true
+	}
+	return false
+}
+
+func validateReturnDefault(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fmt.Errorf("hub oauth return default is required when hub oauth is enabled")
+	}
 	if strings.HasPrefix(raw, "https://") {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || u.User != nil || strings.ContainsRune(raw, '\\') {
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.ContainsRune(raw, '\\') {
+			return fmt.Errorf("hub oauth return default must be a safe https URL or path")
+		}
+		return nil
+	}
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") &&
+		!strings.ContainsRune(raw, '\\') && !strings.ContainsFunc(raw, unicode.IsControl) {
+		return nil
+	}
+	return fmt.Errorf("hub oauth return default must be a safe https URL or path")
+}
+
+// sanitizeReturnTo allows same-site relative paths and absolute https URLs whose
+// host matches ReturnDefault's host (the OSAC UI origin). Anything else falls back.
+func sanitizeReturnTo(raw, fallback string) string {
+	if raw == "" {
+		return fallbackOrRoot(fallback)
+	}
+	if strings.HasPrefix(raw, "https://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.ContainsRune(raw, '\\') {
+			return fallbackOrRoot(fallback)
+		}
+		if !returnHostAllowed(u.Host, fallback) {
 			return fallbackOrRoot(fallback)
 		}
 		return raw
@@ -331,8 +434,27 @@ func sanitizeReturnTo(raw, fallback string) string {
 	return raw
 }
 
+func returnHostAllowed(host, fallback string) bool {
+	fu, err := url.Parse(fallback)
+	if err != nil || fu.Scheme != "https" || fu.Host == "" {
+		return false
+	}
+	return strings.EqualFold(host, fu.Host)
+}
+
 func fallbackOrRoot(fallback string) string {
-	if fallback != "" {
+	if fallback == "" {
+		return "/"
+	}
+	if strings.HasPrefix(fallback, "https://") {
+		u, err := url.Parse(fallback)
+		if err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && !strings.ContainsRune(fallback, '\\') {
+			return fallback
+		}
+		return "/"
+	}
+	if strings.HasPrefix(fallback, "/") && !strings.HasPrefix(fallback, "//") &&
+		!strings.ContainsRune(fallback, '\\') && !strings.ContainsFunc(fallback, unicode.IsControl) {
 		return fallback
 	}
 	return "/"

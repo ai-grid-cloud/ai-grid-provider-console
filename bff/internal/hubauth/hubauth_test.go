@@ -2,6 +2,8 @@ package hubauth
 
 import (
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,16 +27,18 @@ func TestPKCEChallenge(t *testing.T) {
 }
 
 func TestSanitizeReturnTo(t *testing.T) {
+	fb := "https://ui.example.com/ai-grid"
 	cases := []struct {
 		raw, fallback, want string
 	}{
-		{"", "/ai-grid", "/ai-grid"},
+		{"", fb, fb},
 		{"", "", "/"},
-		{"/plugins/ai-grid", "", "/plugins/ai-grid"},
-		{"//evil", "/ok", "/ok"},
-		{"https://ui.example.com/plugins/ai-grid", "", "https://ui.example.com/plugins/ai-grid"},
-		{"http://insecure", "/ok", "/ok"},
-		{"javascript:alert(1)", "/ok", "/ok"},
+		{"/plugins/ai-grid", fb, "/plugins/ai-grid"},
+		{"//evil", fb, fb},
+		{"https://ui.example.com/plugins/ai-grid", fb, "https://ui.example.com/plugins/ai-grid"},
+		{"https://evil.example.com/phish", fb, fb},
+		{"http://insecure", fb, fb},
+		{"javascript:alert(1)", fb, fb},
 	}
 	for _, tc := range cases {
 		if got := sanitizeReturnTo(tc.raw, tc.fallback); got != tc.want {
@@ -43,12 +47,24 @@ func TestSanitizeReturnTo(t *testing.T) {
 	}
 }
 
+func TestIdentitiesMatch(t *testing.T) {
+	if !identitiesMatch("alice", "alice", "osac") {
+		t.Fatal("exact")
+	}
+	if !identitiesMatch("alice", "osac:alice", "osac") {
+		t.Fatal("federated prefix")
+	}
+	if identitiesMatch("alice", "bob", "osac") {
+		t.Fatal("mismatch")
+	}
+	if identitiesMatch("alice", "other:alice", "osac") {
+		t.Fatal("wrong idp prefix")
+	}
+}
+
 func TestHandleStatusAndCallback(t *testing.T) {
-	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/oauth/token" {
-			http.NotFound(w, r)
-			return
-		}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		if r.Form.Get("grant_type") != "authorization_code" || r.Form.Get("code") == "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -56,27 +72,29 @@ func TestHandleStatusAndCallback(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"sha256~hubtoken","expires_in":3600}`))
-	}))
+	})
+	mux.HandleFunc("/oauth/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sha256~hubtoken" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"osac:provider-admin"}`))
+	})
+	tokenSrv := httptest.NewServer(mux)
 	t.Cleanup(tokenSrv.Close)
 
-	svc, err := New(Config{
-		OAuthURL:      tokenSrv.URL,
-		ClientID:      "ai-grid-proxy",
-		ClientSecret:  "secret",
-		IdP:           "osac",
-		RedirectURL:   "https://bff.example.com/oauth/callback",
-		ReturnDefault: "https://ui.example.com/plugins/ai-grid",
-	})
+	svc, err := newTestService(tokenSrv.URL, "https://ui.example.com/plugins/ai-grid")
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc.client = tokenSrv.Client()
 
-	osacTok := "osac-access-token"
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/hub-auth?returnTo="+url.QueryEscape("https://ui.example.com/plugins/ai-grid"), nil)
 	rec := httptest.NewRecorder()
-	svc.HandleStatus(rec, req, osacTok)
+	svc.HandleStatus(rec, req, "provider-admin")
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status code = %d", rec.Code)
+		t.Fatalf("status code = %d body %s", rec.Code, rec.Body.String())
 	}
 	var body AuthRequired
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -104,25 +122,51 @@ func TestHandleStatusAndCallback(t *testing.T) {
 	if loc != "https://ui.example.com/plugins/ai-grid" {
 		t.Fatalf("Location = %q", loc)
 	}
-	tok, ok := svc.HubToken(SubjectKey(osacTok))
+	tok, ok := svc.HubToken(SubjectKey("provider-admin"))
 	if !ok || tok != "sha256~hubtoken" {
 		t.Fatalf("HubToken = %q %v", tok, ok)
 	}
 
-	// Second status should be OK.
 	rec2 := httptest.NewRecorder()
-	svc.HandleStatus(rec2, httptest.NewRequest(http.MethodGet, "/api/v1/hub-auth", nil), osacTok)
+	svc.HandleStatus(rec2, httptest.NewRequest(http.MethodGet, "/api/v1/hub-auth", nil), "provider-admin")
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("second status = %d", rec2.Code)
 	}
 }
 
-func TestHandleCallbackRejectsBadState(t *testing.T) {
-	svc, err := New(Config{
-		OAuthURL:    "https://oauth.example.com",
-		ClientID:    "ai-grid-proxy",
-		RedirectURL: "https://bff.example.com/oauth/callback",
+func TestHandleCallbackRejectsIdentityMismatch(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":60}`))
 	})
+	mux.HandleFunc("/oauth/userinfo", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"osac:eve"}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	svc, err := newTestService(srv.URL, "https://ui.example.com/ai-grid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	svc.HandleStatus(rec, httptest.NewRequest(http.MethodGet, "/api/v1/hub-auth", nil), "alice")
+	var body AuthRequired
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	state, _ := url.Parse(body.AuthorizationURL)
+	cbRec := httptest.NewRecorder()
+	svc.HandleCallback(cbRec, httptest.NewRequest(http.MethodGet, "/oauth/callback?code=x&state="+state.Query().Get("state"), nil))
+	if cbRec.Code != http.StatusForbidden {
+		t.Fatalf("got %d %s", cbRec.Code, cbRec.Body.String())
+	}
+	if _, ok := svc.HubToken(SubjectKey("alice")); ok {
+		t.Fatal("must not cache on mismatch")
+	}
+}
+
+func TestHandleCallbackRejectsBadState(t *testing.T) {
+	svc, err := newTestService("https://oauth.example.com", "https://ui.example.com/ai-grid")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,11 +178,7 @@ func TestHandleCallbackRejectsBadState(t *testing.T) {
 }
 
 func TestPendingFlowExpiry(t *testing.T) {
-	svc, err := New(Config{
-		OAuthURL:    "https://oauth.example.com",
-		ClientID:    "ai-grid-proxy",
-		RedirectURL: "https://bff.example.com/oauth/callback",
-	})
+	svc, err := newTestService("https://oauth.example.com", "https://ui.example.com/ai-grid")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,4 +201,43 @@ func TestDisabledHubAuth(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("disabled status = %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func TestNewRequiresHTTPS(t *testing.T) {
+	_, err := New(Config{
+		OAuthURL:      "http://oauth.example.com",
+		ClientID:      "c",
+		RedirectURL:   "https://bff.example.com/oauth/callback",
+		ReturnDefault: "https://ui.example.com/",
+	})
+	if err == nil {
+		t.Fatal("expected error for http oauth url")
+	}
+}
+
+// newTestService builds an enabled Service against an httptest (http) OAuth URL.
+func newTestService(oauthURL, returnDefault string) (*Service, error) {
+	s := &Service{
+		cfg: Config{
+			OAuthURL:      oauthURL,
+			ClientID:      "ai-grid-proxy",
+			ClientSecret:  "secret",
+			IdP:           "osac",
+			RedirectURL:   "https://bff.example.com/oauth/callback",
+			ReturnDefault: returnDefault,
+		},
+		cache:  NewTokenCache(),
+		flows:  map[string]pendingFlow{},
+		now:    time.Now,
+		client: http.DefaultClient,
+		log:    slogDiscard(),
+	}
+	if strings.HasPrefix(oauthURL, "http://127.0.0.1") || strings.HasPrefix(oauthURL, "http://localhost") || strings.Contains(oauthURL, "127.0.0.1") {
+		s.client = http.DefaultClient
+	}
+	return s, nil
+}
+
+func slogDiscard() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

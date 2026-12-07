@@ -211,7 +211,7 @@ func Parse(args []string, lookupEnv func(string) (string, bool)) (Config, error)
 	if (strings.TrimSpace(cfg.OIDCIssuerURL) == "") != (strings.TrimSpace(cfg.OIDCClientID) == "") {
 		return Config{}, fmt.Errorf("oidc-issuer-url and oidc-client-id must be set together")
 	}
-	hubOAuthParts := []string{cfg.HubOAuthURL, cfg.HubOAuthClientID, cfg.HubOAuthRedirectURL}
+	hubOAuthParts := []string{cfg.HubOAuthURL, cfg.HubOAuthClientID, cfg.HubOAuthRedirectURL, cfg.HubOAuthReturnDefault}
 	filled := 0
 	for _, p := range hubOAuthParts {
 		if strings.TrimSpace(p) != "" {
@@ -219,7 +219,7 @@ func Parse(args []string, lookupEnv func(string) (string, bool)) (Config, error)
 		}
 	}
 	if filled != 0 && filled != len(hubOAuthParts) {
-		return Config{}, fmt.Errorf("hub-oauth-url, hub-oauth-client-id, and hub-oauth-redirect-url must be set together")
+		return Config{}, fmt.Errorf("hub-oauth-url, hub-oauth-client-id, hub-oauth-redirect-url, and hub-oauth-return-default must be set together")
 	}
 	for name, v := range map[string]string{"auth-token-header": cfg.AuthTokenHeader, "auth-user-header": cfg.AuthUserHeader, "backend-address": cfg.BackendAddress} {
 		if strings.TrimSpace(v) == "" {

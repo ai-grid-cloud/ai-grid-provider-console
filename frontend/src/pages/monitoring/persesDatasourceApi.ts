@@ -10,11 +10,22 @@ import type {
   DatasourceSelector,
   GlobalDatasourceResource,
 } from '@perses-dev/client';
+import { navigateIfHubAuthRequired } from '../../api/hubAuth';
 import { PERSES_API } from '../../api/monitoring';
 
 const get = async <T>(url: string): Promise<T> => {
   const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
   if (!res.ok) {
+    // Plugin mode may answer HUB_AUTH_REQUIRED when the BFF hub token expired.
+    let payload: unknown;
+    try {
+      payload = await res.clone().json();
+    } catch {
+      payload = undefined;
+    }
+    if (navigateIfHubAuthRequired(payload)) {
+      throw Object.assign(new Error('Hub authentication required'), { status: res.status });
+    }
     // With the status, as Perses's own fetch errors have it, so a 401 can ask after the session
     // (watchUnauthorized).
     throw Object.assign(new Error(`Perses answered ${res.status} for ${url}`), { status: res.status });

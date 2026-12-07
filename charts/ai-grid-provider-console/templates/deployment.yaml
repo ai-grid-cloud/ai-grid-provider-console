@@ -194,10 +194,8 @@ spec:
             - name: HUB_OAUTH_IDP
               value: {{ . | quote }}
             {{- end }}
-            {{- with .returnDefault }}
             - name: HUB_OAUTH_RETURN_DEFAULT
-              value: {{ . | quote }}
-            {{- end }}
+              value: {{ required "console.hubOAuth.returnDefault is required with console.hubOAuth.url" .returnDefault | quote }}
             {{- if .clientSecret }}
             - name: HUB_OAUTH_CLIENT_SECRET
               value: {{ .clientSecret | quote }}

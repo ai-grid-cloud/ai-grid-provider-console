@@ -157,10 +157,10 @@ func (a *App) relayPerses(w http.ResponseWriter, r *http.Request) {
 	id, _ := identity.FromContext(r.Context())
 	token := id.Token()
 	if a.isPlugin && a.hubAuth != nil && a.hubAuth.Enabled() {
-		subject := hubauth.SubjectKey(id.Token())
+		subject := hubauth.SubjectKey(id.Username)
 		hubTok, ok := a.hubAuth.HubToken(subject)
 		if !ok {
-			a.writeHubAuthRequired(w, r, id.Token())
+			a.writeHubAuthRequired(w, r, id.Username)
 			return
 		}
 		token = hubTok

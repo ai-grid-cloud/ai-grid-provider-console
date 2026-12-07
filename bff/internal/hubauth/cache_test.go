@@ -20,12 +20,12 @@ func TestTokenCacheExpiry(t *testing.T) {
 }
 
 func TestSubjectKeyStable(t *testing.T) {
-	a := SubjectKey("access-token")
-	b := SubjectKey("access-token")
+	a := SubjectKey("Provider-Admin")
+	b := SubjectKey("provider-admin")
 	if a == "" || a != b {
 		t.Fatalf("SubjectKey unstable: %q %q", a, b)
 	}
 	if SubjectKey("other") == a {
-		t.Fatal("different tokens must differ")
+		t.Fatal("different users must differ")
 	}
 }

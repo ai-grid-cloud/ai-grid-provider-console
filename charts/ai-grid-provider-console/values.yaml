@@ -106,7 +106,8 @@ console:
     idp: osac
     # Public BFF callback, e.g. https://ai-grid-provider-console-<ns>.apps.../oauth/callback
     redirectUrl: ""
-    # Absolute OSAC plugin URL (or path) after successful hub login.
+    # Required with url: absolute OSAC plugin URL after hub login (https://<osac-ui>/…).
+    # Post-callback redirects are limited to this URL's host (open-redirect guard).
     returnDefault: ""
   # The Monitoring page's Perses (docs/bff.md, "The Perses relay"): its dashboard-*-admin
   # dashboards are the page's tabs. Empty url: Monitoring says it is not set up and names these.
