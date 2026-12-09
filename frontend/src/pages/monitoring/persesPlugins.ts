@@ -19,7 +19,6 @@ import { dynamicImportPluginLoader, getPluginModuleCompoundKey } from '@perses-d
 import type { PluginModuleResource, VariablePlugin } from '@perses-dev/plugin-system';
 import * as bar from '@perses-dev/bar-chart-plugin';
 import * as gauge from '@perses-dev/gauge-chart-plugin';
-import * as loki from '@perses-dev/loki-plugin';
 import * as markdown from '@perses-dev/markdown-plugin';
 import * as pie from '@perses-dev/pie-chart-plugin';
 import * as prometheus from '@perses-dev/prometheus-plugin';
@@ -27,6 +26,7 @@ import * as stat from '@perses-dev/stat-chart-plugin';
 import * as staticList from '@perses-dev/static-list-variable-plugin';
 import * as table from '@perses-dev/table-plugin';
 import * as timeseries from '@perses-dev/timeseries-chart-plugin';
+import * as loki from './lokiPlugin';
 import { RELABELED_LIST_VARIABLE, relabeledListVariable } from './relabeledVariable';
 
 type PluginPackage = { getPluginModule: () => PluginModuleResource } & Record<string, unknown>;
