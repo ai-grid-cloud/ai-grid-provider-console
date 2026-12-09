@@ -51,6 +51,12 @@ plugins:
 
 See the chart README, "OSAC UI plugin", for the OIDC issuer and client values.
 
+When `console.hubOAuth` is set (OSAC-8173), the BFF owns silent hub OpenShift OAuth
+(`GET /api/v1/hub-auth`, `GET /oauth/callback`) and caches a hub token for Perses. After the
+authorization-code exchange it confirms the hub user with
+`GET {HUB_API_URL}/apis/user.openshift.io/v1/users/~` (OpenShift OAuth has no `userinfo`
+endpoint), then matches that name to the OSAC subject (`admin` or `osac:admin`).
+
 ## Decisions
 
 | Topic                | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Why                                                                                                                                                                                                                                                                                   |

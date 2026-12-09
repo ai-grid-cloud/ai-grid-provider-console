@@ -73,13 +73,13 @@ func TestHandleStatusAndCallback(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"sha256~hubtoken","expires_in":3600}`))
 	})
-	mux.HandleFunc("/oauth/userinfo", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/apis/user.openshift.io/v1/users/~", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer sha256~hubtoken" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"osac:provider-admin"}`))
+		_, _ = w.Write([]byte(`{"kind":"User","apiVersion":"user.openshift.io/v1","metadata":{"name":"osac:provider-admin"}}`))
 	})
 	tokenSrv := httptest.NewServer(mux)
 	t.Cleanup(tokenSrv.Close)
@@ -140,9 +140,9 @@ func TestHandleCallbackRejectsIdentityMismatch(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":60}`))
 	})
-	mux.HandleFunc("/oauth/userinfo", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/apis/user.openshift.io/v1/users/~", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"osac:eve"}`))
+		_, _ = w.Write([]byte(`{"kind":"User","apiVersion":"user.openshift.io/v1","metadata":{"name":"osac:eve"}}`))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -209,13 +209,27 @@ func TestNewRequiresHTTPS(t *testing.T) {
 		ClientID:      "c",
 		RedirectURL:   "https://bff.example.com/oauth/callback",
 		ReturnDefault: "https://ui.example.com/",
+		APIURL:        "https://api.example.com:6443",
 	})
 	if err == nil {
 		t.Fatal("expected error for http oauth url")
 	}
 }
 
-// newTestService builds an enabled Service against an httptest (http) OAuth URL.
+func TestNewRequiresAPIURL(t *testing.T) {
+	_, err := New(Config{
+		OAuthURL:      "https://oauth.example.com",
+		ClientID:      "c",
+		RedirectURL:   "https://bff.example.com/oauth/callback",
+		ReturnDefault: "https://ui.example.com/",
+	})
+	if err == nil || !strings.Contains(err.Error(), "hub API URL") {
+		t.Fatalf("expected hub API URL required, got %v", err)
+	}
+}
+
+// newTestService builds an enabled Service against an httptest (http) OAuth+API URL.
+// APIURL matches oauthURL so token and users/~ share one test server.
 func newTestService(oauthURL, returnDefault string) (*Service, error) {
 	s := &Service{
 		cfg: Config{
@@ -225,15 +239,13 @@ func newTestService(oauthURL, returnDefault string) (*Service, error) {
 			IdP:           "osac",
 			RedirectURL:   "https://bff.example.com/oauth/callback",
 			ReturnDefault: returnDefault,
+			APIURL:        oauthURL,
 		},
 		cache:  NewTokenCache(),
 		flows:  map[string]pendingFlow{},
 		now:    time.Now,
 		client: http.DefaultClient,
 		log:    slogDiscard(),
-	}
-	if strings.HasPrefix(oauthURL, "http://127.0.0.1") || strings.HasPrefix(oauthURL, "http://localhost") || strings.Contains(oauthURL, "127.0.0.1") {
-		s.client = http.DefaultClient
 	}
 	return s, nil
 }

@@ -93,9 +93,10 @@ console:
     caBundleConfigMapName: ""
     caBundleKey: ca.crt
   # Hub OpenShift OAuth when this console runs as an OSAC UI plugin (OSAC-8173). The BFF
-  # exchanges the OSAC Keycloak session for a hub token used for Perses. Empty url disables it.
-  # OAuthClient redirect URIs must include redirectUrl (.../oauth/callback). See
-  # ai-grid-cluster-gitops scripts/osac-single-login for federation + secret handoff.
+  # exchanges the OSAC Keycloak session for a hub token used for Perses. After token
+  # exchange it confirms identity via HUB_API_URL users/~ (OpenShift has no OAuth userinfo).
+  # Empty url disables it. OAuthClient redirect URIs must include redirectUrl (.../oauth/callback).
+  # See ai-grid-cluster-gitops scripts/osac-single-login for federation + secret handoff.
   hubOAuth:
     url: ""  # e.g. https://oauth-openshift.apps.<hub>
     clientId: ""  # typically ai-grid-proxy

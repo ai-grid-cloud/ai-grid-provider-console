@@ -6,12 +6,15 @@ package hubauth
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +43,15 @@ type Config struct {
 	// the flow did not record a returnTo. Absolute https is required in practice so
 	// post-callback redirects leave the BFF host for the OSAC UI plugin page.
 	ReturnDefault string
-	Logger        *slog.Logger
-	HTTPClient    *http.Client
+	// APIURL is the hub Kubernetes API base (HUB_API_URL). After token exchange the
+	// callback reads GET /apis/user.openshift.io/v1/users/~ — OpenShift OAuth has no
+	// userinfo endpoint.
+	APIURL string
+	// CAFile verifies the hub API (and OAuth) TLS certificate; empty uses system roots
+	// or HTTPClient when set.
+	CAFile string
+	Logger *slog.Logger
+	HTTPClient *http.Client
 }
 
 // Enabled reports whether hub OAuth is configured.
@@ -94,9 +104,19 @@ func New(cfg Config) (*Service, error) {
 	if err := validateReturnDefault(cfg.ReturnDefault); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(cfg.APIURL) == "" {
+		return nil, fmt.Errorf("hub API URL is required when hub oauth is enabled")
+	}
+	if err := requireHTTPSURL("hub api url", cfg.APIURL); err != nil {
+		return nil, err
+	}
 	client := cfg.HTTPClient
 	if client == nil {
-		client = http.DefaultClient
+		built, err := httpClientWithCA(cfg.CAFile)
+		if err != nil {
+			return nil, err
+		}
+		client = built
 	}
 	log := cfg.Logger
 	if log == nil {
@@ -105,6 +125,23 @@ func New(cfg Config) (*Service, error) {
 	s.client = client
 	s.log = log
 	return s, nil
+}
+
+func httpClientWithCA(caFile string) (*http.Client, error) {
+	if strings.TrimSpace(caFile) == "" {
+		return http.DefaultClient, nil
+	}
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("read hub CA: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("hub CA %s holds no certificates", caFile)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return &http.Client{Transport: transport}, nil
 }
 
 func requireHTTPSURL(name, raw string) error {
@@ -157,8 +194,11 @@ type tokenResponse struct {
 	ExpiresIn   int    `json:"expires_in"`
 }
 
-type oauthUserInfo struct {
-	Name string `json:"name"`
+// openShiftUser is the subset of user.openshift.io/v1 User used for identity.
+type openShiftUser struct {
+	Metadata struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
 }
 
 // HandleStatus implements GET /api/v1/hub-auth.
@@ -228,7 +268,7 @@ func (s *Service) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	hubUser, err := s.hubUsername(r.Context(), tr.AccessToken)
 	if err != nil {
-		s.log.Error("hub userinfo failed", "error", err)
+		s.log.Error("hub identity lookup failed", "error", err)
 		http.Error(w, "hub identity lookup failed", http.StatusBadGateway)
 		return
 	}
@@ -347,33 +387,35 @@ func (s *Service) exchangeCode(ctx context.Context, code, verifier string) (*tok
 func (s *Service) hubUsername(ctx context.Context, accessToken string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	userinfoURL := strings.TrimSuffix(s.cfg.OAuthURL, "/") + "/oauth/userinfo"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userinfoURL, nil)
+	// OpenShift OAuth has no userinfo endpoint; the access token is a kube API token.
+	userURL := strings.TrimSuffix(s.cfg.APIURL, "/") + "/apis/user.openshift.io/v1/users/~"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userURL, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("hub userinfo request: %w", err)
+		return "", fmt.Errorf("hub users/~ request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("hub userinfo returned HTTP %d", resp.StatusCode)
+		return "", fmt.Errorf("hub users/~ returned HTTP %d", resp.StatusCode)
 	}
-	var info oauthUserInfo
-	if err := json.Unmarshal(body, &info); err != nil {
-		return "", fmt.Errorf("decode hub userinfo: %w", err)
+	var user openShiftUser
+	if err := json.Unmarshal(body, &user); err != nil {
+		return "", fmt.Errorf("decode hub User: %w", err)
 	}
-	if strings.TrimSpace(info.Name) == "" {
-		return "", fmt.Errorf("hub userinfo contained no name")
+	if strings.TrimSpace(user.Metadata.Name) == "" {
+		return "", fmt.Errorf("hub User contained no metadata.name")
 	}
-	return strings.TrimSpace(info.Name), nil
+	return strings.TrimSpace(user.Metadata.Name), nil
 }
 
 // identitiesMatch checks the OSAC preferred_username against the hub OpenShift
-// user from userinfo. Federated IdPs often mint "<idp>:<username>".
+// user from users/~. Federated IdPs often mint "<idp>:<username>".
 func identitiesMatch(osacUser, hubUser, idp string) bool {
 	osacUser = SubjectKey(osacUser)
 	hubUser = SubjectKey(hubUser)

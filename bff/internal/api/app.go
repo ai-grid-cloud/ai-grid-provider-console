@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/backend"
 	"github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/config"
@@ -70,6 +72,11 @@ func NewApp(cfg config.Config, logger *slog.Logger, client *backend.Client, hubC
 		}
 		app.oidc = validator
 	}
+	hubCA := strings.TrimSpace(cfg.HubCAFile)
+	if hubCA == "" {
+		// Lab/plugin installs often set SSL_CERT_FILE to the hub TLS bundle instead of HUB_CA_FILE.
+		hubCA = strings.TrimSpace(os.Getenv("SSL_CERT_FILE"))
+	}
 	hubAuth, err := hubauth.New(hubauth.Config{
 		OAuthURL:      cfg.HubOAuthURL,
 		ClientID:      cfg.HubOAuthClientID,
@@ -77,6 +84,8 @@ func NewApp(cfg config.Config, logger *slog.Logger, client *backend.Client, hubC
 		IdP:           cfg.HubOAuthIdP,
 		RedirectURL:   cfg.HubOAuthRedirectURL,
 		ReturnDefault: cfg.HubOAuthReturnDefault,
+		APIURL:        cfg.HubAPIURL,
+		CAFile:        hubCA,
 		Logger:        logger,
 	})
 	if err != nil {
