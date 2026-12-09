@@ -131,11 +131,21 @@ func httpClientWithCA(caFile string) (*http.Client, error) {
 	if strings.TrimSpace(caFile) == "" {
 		return http.DefaultClient, nil
 	}
+	// Lab installs often set SSL_CERT_FILE to the same hub bundle. Prefer
+	// DefaultClient so Go's system pool (which honors SSL_CERT_FILE) is used
+	// for both OAuth token exchange and users/~ — a custom RootCAs-only pool
+	// has failed TLS to oauth-openshift behind hostAliases in the lab.
+	if sf := strings.TrimSpace(os.Getenv("SSL_CERT_FILE")); sf != "" && sf == strings.TrimSpace(caFile) {
+		return http.DefaultClient, nil
+	}
 	pem, err := os.ReadFile(caFile)
 	if err != nil {
 		return nil, fmt.Errorf("read hub CA: %w", err)
 	}
-	pool := x509.NewCertPool()
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, fmt.Errorf("hub CA %s holds no certificates", caFile)
 	}
