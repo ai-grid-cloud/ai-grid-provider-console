@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { PageSection } from '@patternfly/react-core';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ServiceError } from '../api/ConsoleService';
 import { ByParams } from '../components/ByParams';
 import { NoticeToast } from '../components/NoticeToast';
@@ -13,7 +13,6 @@ import { useConsoleSession } from '../context/useConsoleSession';
 import { CatalogPagesContext } from '../pages/catalogPages';
 import { ClusterPagesContext } from '../pages/clusters/clusterPages';
 import { AI_GRID_PATH } from './pluginPaths';
-import { PluginConfigProvider } from './PluginConfigProvider';
 import { PLUGIN_PERSES_API, pluginConsoleService } from './pluginConsoleService';
 
 const OVERVIEW_PATH = `${AI_GRID_PATH}/overview`;
@@ -25,22 +24,20 @@ const catalogPages = {
   showSkeleton: true,
 };
 
-const ModelsPage = lazy(() => import('../pages/models/ModelsPage').then((m) => ({ default: m.ModelsPage })));
-const ModelWizard = lazy(() => import('../pages/models/ModelWizard').then((m) => ({ default: m.ModelWizard })));
-const ModelEditPage = lazy(() => import('../pages/models/ModelEditPage').then((m) => ({ default: m.ModelEditPage })));
-const ModelDetailsPage = lazy(() =>
-  import('../pages/models/ModelDetailsPage').then((m) => ({ default: m.ModelDetailsPage })),
+const FulfillmentModelsPage = lazy(() =>
+  import('./fulfillment-models/FulfillmentModelsPage').then((m) => ({ default: m.FulfillmentModelsPage })),
 );
-const FulfillmentModelsPage = import.meta.env.DEV
-  ? lazy(() => import('./fulfillment-models/FulfillmentModelsPage').then((m) => ({ default: m.FulfillmentModelsPage })))
-  : ModelsPage;
-const FulfillmentModelDetailsPage = import.meta.env.DEV
-  ? lazy(() =>
-      import('./fulfillment-models/FulfillmentModelDetailsPage').then((m) => ({
-        default: m.FulfillmentModelDetailsPage,
-      })),
-    )
-  : ModelDetailsPage;
+const FulfillmentModelDetailsPage = lazy(() =>
+  import('./fulfillment-models/FulfillmentModelDetailsPage').then((m) => ({
+    default: m.FulfillmentModelDetailsPage,
+  })),
+);
+const FulfillmentModelCreatePage = lazy(() =>
+  import('./fulfillment-models/FulfillmentModelWizard').then((m) => ({ default: m.FulfillmentModelCreatePage })),
+);
+const FulfillmentModelEditPage = lazy(() =>
+  import('./fulfillment-models/FulfillmentModelWizard').then((m) => ({ default: m.FulfillmentModelEditPage })),
+);
 const SubscriptionsPage = lazy(() =>
   import('../pages/subscriptions/SubscriptionsPage').then((m) => ({ default: m.SubscriptionsPage })),
 );
@@ -71,7 +68,6 @@ const PluginNotFound = () => (
 const ProviderAdminRoutes = () => {
   const { user, userLoaded, userError, checkSession } = useConsoleSession();
   const { pathname } = useLocation();
-  const fulfillmentModelsEnabled = import.meta.env.DEV && import.meta.env.VITE_AI_GRID_FULFILLMENT_MODELS === '1';
 
   if (!userLoaded) {
     return <PageLoading label="Checking AI grid access" />;
@@ -117,48 +113,24 @@ const ProviderAdminRoutes = () => {
                   </ByParams>
                 }
               />
-              {fulfillmentModelsEnabled ? (
-                <>
-                  <Route path="models" element={<FulfillmentModelsPage />} />
-                  <Route path="models/deploy" element={<PluginNotFound />} />
-                  <Route path="models/:id/edit" element={<PluginNotFound />} />
-                  <Route
-                    path="models/:id"
-                    element={
-                      <ByParams>
-                        <FulfillmentModelDetailsPage />
-                      </ByParams>
-                    }
-                  />
-                </>
-              ) : (
-                <Route
-                  element={
-                    <PluginConfigProvider>
-                      <Outlet />
-                    </PluginConfigProvider>
-                  }
-                >
-                  <Route path="models" element={<ModelsPage />} />
-                  <Route path="models/deploy" element={<ModelWizard />} />
-                  <Route
-                    path="models/:id"
-                    element={
-                      <ByParams>
-                        <ModelDetailsPage />
-                      </ByParams>
-                    }
-                  />
-                  <Route
-                    path="models/:id/edit"
-                    element={
-                      <ByParams>
-                        <ModelEditPage />
-                      </ByParams>
-                    }
-                  />
-                </Route>
-              )}
+              <Route path="models" element={<FulfillmentModelsPage />} />
+              <Route path="models/deploy" element={<FulfillmentModelCreatePage />} />
+              <Route
+                path="models/:id/edit"
+                element={
+                  <ByParams>
+                    <FulfillmentModelEditPage />
+                  </ByParams>
+                }
+              />
+              <Route
+                path="models/:id"
+                element={
+                  <ByParams>
+                    <FulfillmentModelDetailsPage />
+                  </ByParams>
+                }
+              />
               <Route path="subscriptions" element={<SubscriptionsPage />} />
               <Route path="subscriptions/create" element={<CreateSubscriptionPage />} />
               <Route

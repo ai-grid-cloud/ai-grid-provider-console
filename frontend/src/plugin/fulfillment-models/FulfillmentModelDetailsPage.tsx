@@ -1,25 +1,32 @@
-import { Breadcrumb, BreadcrumbItem, Label } from '@patternfly/react-core';
-import { Link, useParams } from 'react-router-dom';
+import { Breadcrumb, BreadcrumbItem, Button, Label } from '@patternfly/react-core';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DetailsList } from '../../components/DetailsList';
 import { DetailsSection } from '../../components/DetailsSection';
 import { RelativeTime } from '../../components/RelativeTime';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { useCatalogPages } from '../../pages/catalogPages';
-import { modelNotFound } from '../../pages/models/modelUtils';
-import { creationTime, phaseLabel, useFulfillmentModel } from './useFulfillmentModels';
+import { displayNameOf } from '../../pages/models/modelView';
+import { modelNotFound, modelPath } from '../../pages/models/modelUtils';
+import {
+  creationTime,
+  phaseLabel,
+  placementClusterNames,
+  useFulfillmentModel,
+} from './useFulfillmentModels';
 
 export const FulfillmentModelDetailsPage = () => {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const { modelsPath } = useCatalogPages();
   const { data: model, loaded, error, refresh } = useFulfillmentModel(id);
-  const title = model?.id ?? id;
+  const title = model ? displayNameOf(model) : id;
   const created = model && creationTime(model);
   const spec = model?.spec;
 
   return (
     <PageStateSection
       title={title}
-      description="Read-only model from OSAC Fulfillment."
+      description="Model from the OSAC Fulfillment catalog."
       status={model && <Label>{phaseLabel(model)}</Label>}
       breadcrumb={
         <Breadcrumb>
@@ -28,6 +35,13 @@ export const FulfillmentModelDetailsPage = () => {
           </BreadcrumbItem>
           <BreadcrumbItem isActive>{title}</BreadcrumbItem>
         </Breadcrumb>
+      }
+      headerAction={
+        model && (
+          <Button variant="secondary" onClick={() => navigate(`${modelPath(model, modelsPath)}/edit`)}>
+            Edit
+          </Button>
+        )
       }
       loaded={loaded}
       error={error}
@@ -42,11 +56,23 @@ export const FulfillmentModelDetailsPage = () => {
           <DetailsList
             items={[
               { term: 'Resource name', value: model.id },
-              { term: 'Model URI', value: spec?.sourceUri },
-              { term: 'Serving profile', value: spec?.servingProfile },
-              { term: 'Runtime', value: spec?.runtime },
+              { term: 'Model URI', value: spec?.model?.uri },
+              {
+                term: 'Base refs',
+                value: (spec?.baseRefs ?? []).join(', ') || '—',
+              },
+              { term: 'Runtime image', value: spec?.main?.image || spec?.runtime || '—' },
               { term: 'Replicas', value: spec?.scaling ? 'Autoscaled' : spec?.replicas },
-              { term: 'Clusters', value: spec?.placement?.clusters.join(', ') },
+              {
+                term: 'CPU / memory',
+                value: [spec?.main?.requests?.cpu, spec?.main?.requests?.memory]
+                  .filter(Boolean)
+                  .join(' / ') || '—',
+              },
+              {
+                term: 'Clusters',
+                value: placementClusterNames(model).join(', ') || 'Unplaced',
+              },
               { term: 'Status details', value: model.status?.message || model.status?.reason },
               { term: 'Created', value: created && <RelativeTime time={created} /> },
             ]}

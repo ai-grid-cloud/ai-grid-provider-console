@@ -5,7 +5,7 @@
 // The console adds the Organization column, sorted by the name it shows. Groups and Models show
 // counts that expand the row (SubscriptionTableRow), sorted by count.
 import type { ThProps } from '@patternfly/react-table';
-import type { Subscription } from '../../../gen/ai_grid/v1/subscription_type_pb';
+import type { Subscription } from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { normalizePhase } from '../../../utilities/phaseLabelUtils';
 import { groupsOf, modelRefsOf, organizationLabelOf, type OrganizationRef } from '../subscriptionText';
 import { displayNameOf } from '../../models/modelView';

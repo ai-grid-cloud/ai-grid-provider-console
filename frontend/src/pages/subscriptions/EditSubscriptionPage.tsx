@@ -8,7 +8,7 @@ import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { useCatalogPages } from '../catalogPages';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { getBackUrl, getSubscriptionViewUrl, subscriptionNotFound } from '../../utilities/maasGovernanceNavigation';
-import type { SubscriptionsGetResponse } from '../../gen/ai_grid/v1/subscriptions_service_pb';
+import type { SubscriptionsGetResponse } from '../../gen-fulfillment/osac/public/v1/subscriptions_service_pb';
 import { CreateSubscriptionForm } from './createSubscription/CreateSubscriptionForm';
 import { displayNameOf } from '../models/modelView';
 import { modelIdsOf } from './subscriptionText';

@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import { Skeleton } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import type { ModelView } from '../../models/modelView';
-import type { Subscription } from '../../../gen/ai_grid/v1/subscription_type_pb';
+import type { Subscription } from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { PaginatedTable } from '../../../components/PaginatedTable';
 import { TableSkeletonRows } from '../../../components/TableSkeletonRows';
 import { TableEmptyRow } from '../../../components/TableEmptyRow';

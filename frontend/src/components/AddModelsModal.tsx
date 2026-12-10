@@ -21,7 +21,7 @@ import type { ClusterPlaces } from '../pages/models/clusterPlaces';
 import { ModelStatusLabel } from '../pages/models/ModelStatus';
 import { ModelStatusContent } from '../pages/models/ModelStatusModal';
 import { hasPartialModelStatus } from '../pages/subscriptions/partialModelStatus';
-import { useModelList } from '../pages/models/useModels';
+import { useModelListForSubscriptions } from '../pages/subscriptions/useSubscriptions';
 import { LoadError } from './LoadError';
 import { PageLoading } from './PageLoading';
 
@@ -71,8 +71,8 @@ export const AddModelsModal: React.FC<Props> = ({
     }
   }, [dialogId, statusModelId, focusModelId]);
 
-  // Every model, from Models/List: the picker is the one place a subscription page reads the fleet.
-  const { data: availableModels, loaded, error, refresh } = useModelList();
+  // Every model from Fulfillment Models/List for the subscription picker.
+  const { data: availableModels, loaded, error, refresh } = useModelListForSubscriptions();
   const [filter, setFilter] = useState('');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [pendingAdds, setPendingAdds] = useState<Set<string>>(new Set());

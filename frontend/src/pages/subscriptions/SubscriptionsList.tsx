@@ -3,15 +3,15 @@
 // packages/maas/frontend/src/app/pages/maas-governance/SubscriptionsTab.tsx
 // upstream commit: 8051fbbea117457b4da4074fb2856b732e6677a4
 // Telemetry is dropped. The page and its states are the console's (PageStateSection), and a delete
-// says so in a toast, as every list does. It reads Subscriptions/List, Models/List and Tenants/List
-// over Connect (useSubscriptions).
+// says so in a toast, as every list does. It reads Fulfillment Subscriptions/List, Models/List and
+// Tenants/List over Connect (useSubscriptions).
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, AlertActionLink, Button, Stack, StackItem } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
 import { EmptyListState } from '../../components/states/EmptyListState';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { useConsoleSession } from '../../context/useConsoleSession';
-import type { Subscription } from '../../gen/ai_grid/v1/subscription_type_pb';
+import type { Subscription } from '../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { getSubscriptionCreateUrl } from '../../utilities/maasGovernanceNavigation';
 import { useCatalogPages } from '../catalogPages';
 import type { SubscriptionsFilterDataType } from './allSubscriptions/const';

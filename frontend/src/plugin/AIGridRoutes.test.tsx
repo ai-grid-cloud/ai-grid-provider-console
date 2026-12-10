@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import { useNotifications } from '../notifications/useNotifications';
@@ -9,9 +9,12 @@ import AIGridRoutes from './AIGridRoutes';
 
 const modelsUrl = '/extensions/ai-grid/models';
 const modelsRpc = '/api/fulfillment/osac.public.v1.Models';
+const subscriptionsRpc = '/api/fulfillment/osac.public.v1.Subscriptions';
+const tenantsRpc = '/api/fulfillment/osac.public.v1.Tenants';
 
 const consolePrefix = '/api/plugin/ai-grid-provider-console';
 const userPath = `${consolePrefix}/api/v1/user`;
+const hubAuthPath = `${consolePrefix}/api/v1/hub-auth`;
 
 const setup = (
   path: string,
@@ -24,6 +27,9 @@ const setup = (
     const requestPath = new URL(url, window.location.origin).pathname;
     if (requestPath === userPath) {
       return Response.json({ data: { username: 'tester', groups: [], isProviderAdmin } });
+    }
+    if (requestPath === hubAuthPath) {
+      return Response.json({ data: { ready: true } });
     }
     requests.push(requestPath);
     return reply(requestPath);
@@ -47,18 +53,21 @@ const unexpectedRequest = (path: string): never => {
   throw new Error(`Unexpected request to ${path}`);
 };
 
-beforeEach(() => {
-  vi.stubEnv('VITE_AI_GRID_FULFILLMENT_MODELS', '1');
-});
-
 afterEach(() => {
   cleanup();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
-it('uses the OSAC proxy to list and get models for a provider admin', async () => {
-  const model = { id: 'draft-model', spec: { sourceUri: 'hf://example/model', servingProfile: 'default' } };
+it('lists and opens Fulfillment models for a provider admin', async () => {
+  const model = {
+    id: 'draft-model',
+    metadata: { name: 'draft-model' },
+    spec: {
+      model: { uri: 'hf://example/model' },
+      replicas: 1,
+      placement: { labelSelector: { matchExpressions: [{ key: 'name', operator: 'In', values: ['spoke-a'] }] } },
+    },
+  };
   const requests = setup(modelsUrl, true, (path) => {
     if (path === `${modelsRpc}/List`) return Response.json({ items: [model] });
     if (path === `${modelsRpc}/Get`) return Response.json({ object: model });
@@ -66,26 +75,37 @@ it('uses the OSAC proxy to list and get models for a provider admin', async () =
   });
 
   const modelLink = await screen.findByRole('link', { name: 'draft-model' });
-  expect(screen.queryByRole('link', { name: 'Deploy model' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Deploy model' })).toBeVisible();
   await userEvent.click(modelLink);
   expect(await screen.findByText('hf://example/model')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeVisible();
   expect(requests).toEqual([`${modelsRpc}/List`, `${modelsRpc}/Get`]);
 });
 
-it('uses the existing AI Grid Models API by default', async () => {
-  const listPath = `${consolePrefix}/ai_grid.v1.Models/List`;
-  vi.stubEnv('VITE_AI_GRID_FULFILLMENT_MODELS', undefined);
-  const requests = setup(modelsUrl, true, (path) => {
-    if (path === listPath) return Response.json({ items: [{ id: 'fake-model' }] });
-    if (path === `${consolePrefix}/ai_grid.v1.Clusters/List`) return Response.json({ items: [] });
-    if (path === `${consolePrefix}/api/v1/config`) return Response.json({ data: { fakeBackend: true } });
+it('loads the deploy wizard from Fulfillment placement clusters', async () => {
+  const requests = setup(`${modelsUrl}/deploy`, true, (path) => {
+    if (path === `${modelsRpc}/ListPlacementClusters`) return Response.json({ clusters: [] });
     return unexpectedRequest(path);
   });
 
-  expect(await screen.findByRole('link', { name: 'fake-model' })).toBeVisible();
-  expect(requests).toContain(listPath);
-  expect(requests).not.toContain(`${modelsRpc}/List`);
+  expect(await screen.findByRole('heading', { name: 'Deploy model' })).toBeVisible();
+  expect(screen.getByLabelText(/Model URI/i)).toBeVisible();
+  expect(requests).toEqual([`${modelsRpc}/ListPlacementClusters`]);
+});
+
+it('lists subscriptions from Fulfillment, not ai_grid.v1', async () => {
+  const requests = setup('/extensions/ai-grid/subscriptions', true, (path) => {
+    if (path === `${subscriptionsRpc}/List`) return Response.json({ items: [] });
+    if (path === `${tenantsRpc}/List`) return Response.json({ items: [] });
+    return unexpectedRequest(path);
+  });
+
+  expect(await screen.findByRole('heading', { name: 'Subscriptions' })).toBeVisible();
+  expect(requests).toContain(`${subscriptionsRpc}/List`);
+  expect(requests).toContain(`${tenantsRpc}/List`);
+  expect(requests).not.toContain(`${consolePrefix}/ai_grid.v1.Subscriptions/List`);
+  expect(requests).not.toContain(`${consolePrefix}/ai_grid.v1.Models/List`);
+  expect(requests).not.toContain(`${consolePrefix}/ai_grid.v1.Tenants/List`);
 });
 
 it('shows Fulfillment permission denial without falling back to AI Grid Models', async () => {
@@ -107,7 +127,7 @@ it('denies a tenant user before any Models request', async () => {
   expect(requests).toEqual([]);
 });
 
-it.each(['/extensions/ai-grid/organizations', `${modelsUrl}/deploy`, `${modelsUrl}/draft-model/edit`])(
+it.each(['/extensions/ai-grid/organizations'])(
   'shows not found at %s without redirecting or making a Models request',
   async (path) => {
     const requests = setup(path, true, unexpectedRequest);

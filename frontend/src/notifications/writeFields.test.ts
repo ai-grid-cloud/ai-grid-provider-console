@@ -2,7 +2,7 @@
 // matches what it sent (internal/servers in ai-grid-provider-backend at .backend-api-version).
 import { create } from '@bufbuild/protobuf';
 import { ModelSchema } from '../gen/ai_grid/v1/model_type_pb';
-import { SubscriptionSchema } from '../gen/ai_grid/v1/subscription_type_pb';
+import { SubscriptionSchema } from '../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { RUNTIME_ARGS_ENV, runtimeArgsOf, type EnvVar } from '../pages/models/fields/runtimeArgs';
 import { knownAccelerators } from '../pages/models/modelHardware';
 import { createRequestOf, updateRequestOf, type ModelInput } from '../pages/models/modelRequests';

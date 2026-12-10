@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Stack, StackItem } from '@patternfly/react-core';
 import { toServiceError } from '../../../api/connect/errors';
 import { DeleteModal } from '../../../components/DeleteModal';
-import type { Subscription } from '../../../gen/ai_grid/v1/subscription_type_pb';
+import type { Subscription } from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { displayNameOf } from '../../models/modelView';
 import { useSubscriptionWrites } from '../useSubscriptions';
 

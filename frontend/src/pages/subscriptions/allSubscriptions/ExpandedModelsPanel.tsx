@@ -8,7 +8,7 @@ import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { TableRowTitleDescription } from '../../../components/TableRowTitleDescription';
 import type { ModelView } from '../../models/modelView';
-import type { SubscriptionModelRef } from '../../../gen/ai_grid/v1/subscription_type_pb';
+import type { SubscriptionModelRef } from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { EMPTY_VALUE } from '../../../utilities/format';
 import { formatTokenRateLimitLine } from '../../../utilities/rateLimits';
 import { modelForRef, refKey, refTitleOf } from '../subscriptionText';

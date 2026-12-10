@@ -1,6 +1,6 @@
-// The Organizations pages' calls to the backend over Connect (docs/connect.md, "The Organizations
-// area"): Tenants/List, Get, Create, Update and Delete. Tenants/ListMembers is never called: the
-// provider doesn't see an organization's members, and the relay doesn't pass it.
+// Organizations list/get read OSAC Fulfillment tenants (`osac.public.v1.Tenants` via
+// `/api/fulfillment`). Create/Update/Delete stay on the AI Grid BFF until the Organizations
+// wizard is rewritten for Fulfillment tenant fields.
 import { useMemo } from 'react';
 import { create } from '@bufbuild/protobuf';
 import {
@@ -14,17 +14,23 @@ import { skipToken, useQueryClient } from '@tanstack/react-query';
 import {
   Tenants,
   TenantsGetResponseSchema,
-  type TenantsGetResponse,
-  type TenantsListResponse,
 } from '../../gen/ai_grid/v1/tenants_service_pb';
 import {
   create as createTenant,
   delete$ as remove,
-  get,
-  list,
+  get as getAiGridTenant,
   update,
 } from '../../gen/ai_grid/v1/tenants_service-Tenants_connectquery';
+import { Tenants as FulfillmentTenants } from '../../gen-fulfillment/osac/public/v1/tenants_service_pb';
+import type { TenantsListResponse as FulfillmentTenantsListResponse } from '../../gen-fulfillment/osac/public/v1/tenants_service_pb';
+import type { TenantsGetResponse as FulfillmentTenantsGetResponse } from '../../gen-fulfillment/osac/public/v1/tenants_service_pb';
+import {
+  get as getFulfillmentTenant,
+  list as listFulfillmentTenants,
+} from '../../gen-fulfillment/osac/public/v1/tenants_service-Tenants_connectquery';
+import { useFulfillmentTransport } from '../../plugin/fulfillmentTransport';
 import { useLoadOptions, useLoaded, type Loaded } from '../clusters/useClusters';
+import { toOrganizationViewFromFulfillment } from './fulfillmentOrganizationView';
 import {
   tenantOf,
   tenantSpecOf,
@@ -33,20 +39,29 @@ import {
   type OrganizationView,
 } from './organizationView';
 
-const organizationViews = (answer: TenantsListResponse | undefined) => answer?.items.map(toOrganizationView) ?? [];
-const organizationView = (answer: TenantsGetResponse | undefined) =>
-  answer?.object && toOrganizationView(answer.object);
+const organizationViews = (answer: FulfillmentTenantsListResponse | undefined) =>
+  answer?.items.map(toOrganizationViewFromFulfillment) ?? [];
+const organizationView = (answer: FulfillmentTenantsGetResponse | undefined) =>
+  answer?.object && toOrganizationViewFromFulfillment(answer.object);
 
-/** Every organization from Tenants/List, polling as the other lists do. */
-export const useOrganizationList = (): Loaded<OrganizationView[]> =>
-  useLoaded(useQuery(list, {}, useLoadOptions()), organizationViews);
+/** Every organization from Fulfillment Tenants/List, polling as the other lists do. */
+export const useOrganizationList = (): Loaded<OrganizationView[]> => {
+  const transport = useFulfillmentTransport();
+  return useLoaded(useQuery(listFulfillmentTenants, {}, { ...useLoadOptions(), transport }), organizationViews);
+};
 
-/** One organization from Tenants/Get, loaded once, not polled; none without an id. */
-export const useOrganization = (id: string | undefined): Loaded<OrganizationView | undefined> =>
-  useLoaded(
-    useQuery(get, id === undefined ? skipToken : { id }, { retry: false, refetchInterval: false }),
+/** One organization from Fulfillment Tenants/Get, loaded once, not polled; none without an id. */
+export const useOrganization = (id: string | undefined): Loaded<OrganizationView | undefined> => {
+  const transport = useFulfillmentTransport();
+  return useLoaded(
+    useQuery(
+      getFulfillmentTenant,
+      id === undefined ? skipToken : { id },
+      { retry: false, refetchInterval: false, transport },
+    ),
     organizationView,
   );
+};
 
 /**
  * The organization a write answered with; the backend always answers one, so none is a failure
@@ -67,12 +82,16 @@ const answered = (object: Parameters<typeof toOrganizationView>[0] | undefined):
  */
 export const useOrganizationWrites = () => {
   const transport = useTransport();
+  const fulfillmentTransport = useFulfillmentTransport();
   const queryClient = useQueryClient();
   return useMemo(() => {
     const landed = () => {
-      const queryKey = createConnectQueryKey({ schema: Tenants, cardinality: undefined });
-      queryClient.removeQueries({ queryKey, type: 'inactive' });
-      void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+      const legacyKey = createConnectQueryKey({ schema: Tenants, cardinality: undefined });
+      const fulfillmentKey = createConnectQueryKey({ schema: FulfillmentTenants, cardinality: undefined });
+      for (const queryKey of [legacyKey, fulfillmentKey]) {
+        queryClient.removeQueries({ queryKey, type: 'inactive' });
+        void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+      }
     };
     return {
       /** The name, the domains and the identity provider, when the form has one. */
@@ -103,7 +122,7 @@ export const useOrganizationWrites = () => {
         const saved = answered(object);
         landed();
         queryClient.setQueryData(
-          createQueryOptions(get, { id: organization.id }, { transport }).queryKey,
+          createQueryOptions(getAiGridTenant, { id: organization.id }, { transport }).queryKey,
           create(TenantsGetResponseSchema, { object }),
         );
         return saved;
@@ -113,9 +132,14 @@ export const useOrganizationWrites = () => {
         await callUnaryMethod(transport, remove, { id: organization.id, version: organization.version });
         landed();
       },
-      /** The organization as the backend has it now. */
-      loadOrganization: async (id: string): Promise<OrganizationView> =>
-        answered((await callUnaryMethod(transport, get, { id })).object),
+      /** The organization as Fulfillment has it now. */
+      loadOrganization: async (id: string): Promise<OrganizationView> => {
+        const { object } = await callUnaryMethod(fulfillmentTransport, getFulfillmentTenant, { id });
+        if (!object) {
+          throw new Error('The Fulfillment API did not return the organization. Refresh the page and try again.');
+        }
+        return toOrganizationViewFromFulfillment(object);
+      },
     };
-  }, [transport, queryClient]);
+  }, [transport, fulfillmentTransport, queryClient]);
 };

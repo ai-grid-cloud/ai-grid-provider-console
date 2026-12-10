@@ -332,54 +332,35 @@ When testing a changed
 contract, regenerate the frontend bindings from the backend revision you
 intend to integrate. See [the Connect API setup](connect.md).
 
-### Opt in to draft Fulfillment Models
+### Fulfillment Models and Subscriptions (plugin)
 
-This walkthrough exercises the current integration snapshot at the revision in
-`.fulfillment-models-api-version`. As Ganesh's API evolves, keep the same local
-processes and supply the endpoint and credentials for the Fulfillment build
-you are testing. Review the changed contract and permissions before updating
-the plugin integration.
+The OSAC plugin Models and Subscriptions pages call
+`osac.public.v1.Models` and `osac.public.v1.Subscriptions` through the host
+proxy at `/api/fulfillment`. Clusters, Organizations (Tenants), Monitoring, and
+hub OAuth stay on the AI Grid BFF. Bindings are generated from the revision in
+`.fulfillment-models-api-version` via `make generate-fulfillment-models-api`.
 
-Start with the seeded quick start so you can still exercise the plugin's
-other pages. Ask for a reachable development Fulfillment instance that
-serves `osac.public.v1.Models` with MaaS enabled and trusts the host's
-Keycloak issuer. The OSAC browser account needs the
-`cloud-provider-admin` **realm role** for this API. Ask the environment owner
-to provide an unplaced model in its catalog so you can check Get as well as
-List.
+The OSAC browser account needs the `cloud-provider-admin` **realm role** (or
+equivalent provider-admin group) for these APIs. Model create uses
+`serving_profile` (typically `default`); there is no ListServingProfiles RPC.
 
-To build your own draft instance, use the pinned
-[Fulfillment setup guide](https://github.com/ganeshmurthy/osac/blob/06065e01df3e975bfde14e6aa829826e3ad3d11e/docs/guides/developer/ai-grid-models-local-setup.md).
-Its CLI smoke test shows the minimal unplaced model. A live deployment to a
-workload cluster is unnecessary for List and Get. Use the installer and chart
-from the Fulfillment revision you build. The draft branch has already moved the
-Git token mount out of the gRPC server Deployment while retaining the controller
-mount. The local plugin still connects through the OSAC proxy.
-[Changes since the pinned revision](https://github.com/ganeshmurthy/osac/compare/06065e01df3e975bfde14e6aa829826e3ad3d11e...44a1fd97bc263006fe1ddc8b49d3dd4b7dbf06dd).
-
-1. Restart the local OSAC host with `FULFILLMENT_API_URL` pointing to the draft
-   instance and its reflection credentials loaded. Reflection discovers the
-   draft Models methods when the proxy starts.
-2. Restart the plugin with the same settings as the quick start and the
-   opt-in flag.
+1. Point the local OSAC host `FULFILLMENT_API_URL` at a Fulfillment instance that
+   serves public Models and Subscriptions and trusts the host Keycloak issuer.
+2. Run the plugin as in the quick start (no opt-in flag):
 
    ```sh
-   VITE_AI_GRID_FULFILLMENT_MODELS=1 OIDC_CLIENT_ID=osac-ui BFF_PORT=8082 make dev-fake
+   OIDC_CLIENT_ID=osac-ui BFF_PORT=8082 make dev-fake
    ```
 
-3. Open AI grid > Models as a Cloud Provider Admin and open the unplaced model.
-   In the browser Network panel, check for successful
-   `/api/fulfillment/osac.public.v1.Models/List` and
-   `/api/fulfillment/osac.public.v1.Models/Get` calls on the OSAC origin.
-   The page is read-only. Repeat the direct page check with the tenant-only
-   account. An authenticated tenant request reaching Fulfillment should
-   return permission denied for both methods.
+3. Open AI grid > Models and Subscriptions as a Cloud Provider Admin. In the
+   Network panel, confirm calls to
+   `/api/fulfillment/osac.public.v1.Models/*` and
+   `/api/fulfillment/osac.public.v1.Subscriptions/*`, and none to
+   `/ai_grid.v1.Models` or `/ai_grid.v1.Subscriptions`. Organization pickers
+   still use `/ai_grid.v1.Tenants` via the plugin BFF.
 
-Remove the flag and restore the original Fulfillment URL to return to the
-quick start. When the updated API is ready, update
-`.fulfillment-models-api-version`, run `make generate-fulfillment-models-api`,
-and adapt the plugin's requests, response handling, and tests to the new
-contract. Recheck access as both roles.
+When the Fulfillment contract changes, update `.fulfillment-models-api-version`,
+regenerate bindings, and adapt the plugin pages and tests.
 
 ## Ports
 

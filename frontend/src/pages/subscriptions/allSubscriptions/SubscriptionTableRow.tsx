@@ -11,7 +11,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Tooltip } from '@patternfly/react-core';
 import { ExpandableRowContent, TableText, Tbody, Td, Tr } from '@patternfly/react-table';
 import type { ModelView } from '../../models/modelView';
-import type { Subscription } from '../../../gen/ai_grid/v1/subscription_type_pb';
+import type { Subscription } from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { PhaseLabel } from '../Phase/PhaseLabel';
 import { SimpleMenuActions } from '../../../components/SimpleMenuActions';
 import { TableRowTitleDescription } from '../../../components/TableRowTitleDescription';

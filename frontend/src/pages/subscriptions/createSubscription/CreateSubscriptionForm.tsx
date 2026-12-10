@@ -40,8 +40,8 @@ import {
   SubscriptionSchema,
   SubscriptionSpecSchema,
   type Subscription,
-} from '../../../gen/ai_grid/v1/subscription_type_pb';
-import type { SubscriptionsGetResponse } from '../../../gen/ai_grid/v1/subscriptions_service_pb';
+} from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
+import type { SubscriptionsGetResponse } from '../../../gen-fulfillment/osac/public/v1/subscriptions_service_pb';
 import { useConfirmDiscard } from '../../../hooks/useConfirmDiscard';
 import { formatLocaleNumber } from '../../../utilities/format';
 import { useCatalogPages } from '../../catalogPages';
@@ -99,7 +99,7 @@ const ORGANIZATION_REQUIRED = 'Select an organization.';
  */
 const MAX_ID_LENGTH = 49;
 /** On create: the name sent may not be the subscription's name (backend PR 89). */
-const NAME_SUFFIX_HELP = 'The AI grid backend may add a short suffix to the resource name to make it unique.';
+const NAME_SUFFIX_HELP = 'Fulfillment may adjust the resource name to make it unique.';
 
 const subscriptionFormSchema = z.object({
   priority: z
@@ -157,10 +157,6 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
   const statusModel = availableModels.find((model) => model.id === statusModelId);
   const { data: organizations, known: organizationsKnown, error: organizationsError } = useOrganizations();
   const { createSubscription, updateSubscription } = useSubscriptionWrites();
-  // One Subscriptions/Create request_token for every submit from this form: a submit whose answer
-  // the form couldn't tell (Unavailable) may have created the subscription, and submitting again
-  // with the same token returns it instead of creating a second.
-  const requestToken = useRef(crypto.randomUUID()).current;
   const isEditing = !!subscriptionInfo?.object;
   const subscription = subscriptionInfo?.object;
   // What the fields start from: the subscription being edited, or a refused create's draft.
@@ -190,6 +186,13 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
   // A subscription saved without an organization opens with Save disabled, so it says why straight
   // away instead of waiting for the field to be touched.
   const [organizationTouched, setOrganizationTouched] = useState(!!subscription && !organizationId);
+  // Prefer the OSAC `shared` tenant when creating (Fulfillment Tenants/List); never default to a
+  // Keycloak org UUID from drafts or stale UI state.
+  useEffect(() => {
+    if (isEditing || organizationId || !organizationsKnown || organizations.length === 0) return;
+    const shared = organizations.find((o) => o.id === 'shared' || o.metadata?.name === 'shared');
+    setOrganizationId(shared?.id ?? organizations[0].id);
+  }, [isEditing, organizationId, organizations, organizationsKnown]);
   const [priority, setPriority] = useState<number | undefined>(initial?.spec?.priority ?? 0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(draft?.error ?? null);
@@ -358,7 +361,6 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
           shownName,
           toJson(SubscriptionSchema, create(SubscriptionSchema, object)),
           organization && tenantNameOf(organization),
-          requestToken,
         );
       }
       // A created subscription replaces its create form in history, so Back doesn't land on it, empty.
@@ -368,12 +370,12 @@ export const CreateSubscriptionForm: React.FC<Props> = ({
       const error = describeError(e);
       const taken =
         !isEditing && e instanceof ConnectError && e.code === Code.AlreadyExists
-          ? /request_token already created Subscription "([^"]+)"/.exec(e.rawMessage)?.[1]
+          ? /Subscription "([^"]+)" already exists/.exec(e.rawMessage)?.[1]
           : undefined;
       setCreatedEarlier(taken ?? null);
       setSubmitError(
         error.kind === 'notAvailable'
-          ? `${isEditing ? 'Saving' : 'Creating'} subscriptions is not available on this AI grid backend.`
+          ? `${isEditing ? 'Saving' : 'Creating'} subscriptions is not available.`
           : error.message,
       );
       setIsSubmitting(false);

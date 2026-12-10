@@ -5,7 +5,7 @@
 import { useCallback, useState } from 'react';
 import { create } from '@bufbuild/protobuf';
 import type { ModelView } from '../../models/modelView';
-import { SubscriptionModelRefSchema, type SubscriptionModelRef } from '../../../gen/ai_grid/v1/subscription_type_pb';
+import { SubscriptionModelRefSchema, type SubscriptionModelRef } from '../../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import type { TokenLimit } from '../../../utilities/rateLimits';
 
 /**

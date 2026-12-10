@@ -4,7 +4,10 @@
 // ones can be kept in the tab's session storage with the watch.
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { ModelSchema, type Model } from '../gen/ai_grid/v1/model_type_pb';
-import { SubscriptionSchema, type Subscription } from '../gen/ai_grid/v1/subscription_type_pb';
+import {
+  SubscriptionSchema,
+  type Subscription,
+} from '../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { RUNTIME_ARGS_ENV, runtimeArgsOf } from '../pages/models/fields/runtimeArgs';
 import { DESCRIPTION, DISPLAY_NAME, placementClustersOf } from '../pages/models/modelView';
 

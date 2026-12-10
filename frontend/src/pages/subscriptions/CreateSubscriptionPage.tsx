@@ -11,13 +11,13 @@ import { useCatalogPages } from '../catalogPages';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { getBackUrl } from '../../utilities/maasGovernanceNavigation';
 import { CreateSubscriptionForm } from './createSubscription/CreateSubscriptionForm';
-import { useModelList } from '../models/useModels';
-import { SubscriptionSchema } from '../../gen/ai_grid/v1/subscription_type_pb';
+import { SubscriptionSchema } from '../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { useBackgroundWrites } from '../../notifications/useBackgroundWrites';
+import { useModelListForSubscriptions } from './useSubscriptions';
 
 export const CreateSubscriptionPage: React.FC = () => {
   const { subscriptionsPath } = useCatalogPages();
-  const { data: models, loaded, error, refresh } = useModelList();
+  const { data: models, loaded, error, refresh } = useModelListForSubscriptions();
   const { state } = useLocation();
   // A create the backend refused after the form had left reopens it (the toast's ?draft= link) with
   // exactly what was sent, and the refusal as the form's error.

@@ -21,11 +21,11 @@ import { get as getCluster, list as listClusters } from '../gen/ai_grid/v1/clust
 import { ManagedClusterSchema } from '../gen/ai_grid/v1/managed_cluster_type_pb';
 import { list as listModels } from '../gen/ai_grid/v1/models_service-Models_connectquery';
 import { ConditionStatus } from '../gen/ai_grid/v1/condition_type_pb';
-import { AuthPolicySchema, SubscriptionSchema } from '../gen/ai_grid/v1/subscription_type_pb';
+import { AuthPolicySchema, SubscriptionSchema } from '../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import {
   get as getSubscription,
   list as listSubscriptions,
-} from '../gen/ai_grid/v1/subscriptions_service-Subscriptions_connectquery';
+} from '../gen-fulfillment/osac/public/v1/subscriptions_service-Subscriptions_connectquery';
 import { memoryStorage } from '../__tests__/memoryStorage';
 import { deferred } from '../__tests__/render';
 import { BackgroundWritesProvider } from './BackgroundWritesProvider';
@@ -77,7 +77,7 @@ it("drops the previous user's notifications and watches, and restores the new us
     <BackendProvider transport={transport} checkSession={() => undefined}>
       <NotificationsProvider storage={storage.get} owner={owner}>
         <NotificationWatcherProvider>
-          <BackgroundWritesProvider storage={storage.get} owner={owner}>
+          <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner={owner}>
             <Titles />
           </BackgroundWritesProvider>
         </NotificationWatcherProvider>
@@ -120,7 +120,7 @@ it("publishes nothing of a write into the next user's notifications or storage w
     <BackendProvider transport={transport} checkSession={() => undefined}>
       <NotificationsProvider storage={storage.get} owner={owner}>
         <NotificationWatcherProvider>
-          <BackgroundWritesProvider storage={storage.get} owner={owner} formWait={formWait}>
+          <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner={owner} formWait={formWait}>
             <Titles />
             <Writes />
           </BackgroundWritesProvider>
@@ -183,7 +183,7 @@ const signedIn = (storage: ReturnType<typeof memoryStorage>) => {
     <BackendProvider transport={transport} checkSession={() => undefined}>
       <NotificationsProvider storage={storage.get} owner="dev-user">
         <NotificationWatcherProvider>
-          <BackgroundWritesProvider storage={storage.get} owner="dev-user">
+          <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner="dev-user">
             <Titles />
             <Writes />
           </BackgroundWritesProvider>
@@ -256,7 +256,7 @@ it('refreshes the lists when a readiness watch sees the status change, and not o
       <BackendProvider transport={transport} checkSession={() => undefined}>
         <NotificationsProvider storage={storage.get} owner="dev-user">
           <NotificationWatcherProvider>
-            <BackgroundWritesProvider storage={storage.get} owner="dev-user">
+            <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner="dev-user">
               <SiteBStatus />
               <Titles />
             </BackgroundWritesProvider>
@@ -316,7 +316,7 @@ const editing = (stored: object[] = []) => {
     <BackendProvider transport={transport} checkSession={() => undefined}>
       <NotificationsProvider storage={storage.get} owner="dev-user">
         <NotificationWatcherProvider>
-          <BackgroundWritesProvider storage={storage.get} owner="dev-user">
+          <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner="dev-user">
             <SiteBStatus />
             <Titles />
             <Writes />
@@ -609,13 +609,13 @@ it('resumes the watches an earlier console kept, and drops a record of a shape i
     const storage = memoryStorage({ [watchesKey('dev-user')]: JSON.stringify([deploy, readback, kindless]) });
     const { transport } = fakeClients({
       models: { get: () => ({ object: pendingOnSiteB() }) },
-      subscriptions: { get: () => teamA('Pending') },
+      fulfillmentSubscriptions: { get: () => teamA('Pending') },
     });
     render(
       <BackendProvider transport={transport} checkSession={() => undefined}>
         <NotificationsProvider storage={storage.get} owner="dev-user">
           <NotificationWatcherProvider>
-            <BackgroundWritesProvider storage={storage.get} owner="dev-user">
+            <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner="dev-user">
               <Titles />
             </BackgroundWritesProvider>
           </NotificationWatcherProvider>
@@ -690,7 +690,7 @@ const subscribing = (
 ) => {
   const state: SubscriptionState = reload?.state ?? { answer: teamA('Pending'), gone: false, gets: 0, lists: 0 };
   const { transport } = fakeClients({
-    subscriptions: {
+    fulfillmentSubscriptions: {
       get: () => {
         state.gets += 1;
         if (state.gone) throw new ConnectError('Subscription "team-a" not found', Code.NotFound);
@@ -708,7 +708,7 @@ const subscribing = (
     <BackendProvider transport={transport} checkSession={() => undefined}>
       <NotificationsProvider storage={storage.get} owner="dev-user">
         <NotificationWatcherProvider>
-          <BackgroundWritesProvider storage={storage.get} owner="dev-user">
+          <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner="dev-user">
             <SubscriptionPages />
             <Titles />
             <Writes />
@@ -1237,7 +1237,7 @@ const clustering = (
     <BackendProvider transport={transport} checkSession={() => undefined}>
       <NotificationsProvider storage={storage.get} owner="dev-user">
         <NotificationWatcherProvider>
-          <BackgroundWritesProvider storage={storage.get} owner="dev-user">
+          <BackgroundWritesProvider fulfillmentTransport={transport} storage={storage.get} owner="dev-user">
             <ClusterList />
             <ClusterPage />
             <Titles />

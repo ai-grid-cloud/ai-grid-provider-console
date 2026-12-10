@@ -11,7 +11,7 @@ import { MaasModelsSection } from '../../components/MaasModelsSection';
 import { SimpleMenuActions } from '../../components/SimpleMenuActions';
 import { PageStateSection } from '../../components/states/PageStateSection';
 import { useConsoleSession } from '../../context/useConsoleSession';
-import type { Subscription } from '../../gen/ai_grid/v1/subscription_type_pb';
+import type { Subscription } from '../../gen-fulfillment/osac/public/v1/subscription_type_pb';
 import { getBackUrl, getSubscriptionEditUrl, subscriptionNotFound } from '../../utilities/maasGovernanceNavigation';
 import { useCatalogPages } from '../catalogPages';
 import { useDeleteSubscription } from './hooks/useDeleteSubscription';

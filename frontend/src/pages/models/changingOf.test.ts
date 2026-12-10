@@ -6,8 +6,8 @@ import {
   ModelState,
   ModelSyncState,
 } from '../../gen/ai_grid/v1/model_type_pb';
-import { SubscriptionSchema } from '../../gen/ai_grid/v1/subscription_type_pb';
-import { SubscriptionsGetResponseSchema } from '../../gen/ai_grid/v1/subscriptions_service_pb';
+import { SubscriptionSchema } from '../../gen-fulfillment/osac/public/v1/subscription_type_pb';
+import { SubscriptionsGetResponseSchema } from '../../gen-fulfillment/osac/public/v1/subscriptions_service_pb';
 import { changingSubscriptionInfoOf, changingSubscriptionOf } from '../subscriptions/subscriptionText';
 import { changingOf, toModelView } from './modelView';
 

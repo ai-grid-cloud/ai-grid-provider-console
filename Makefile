@@ -38,9 +38,12 @@ BUF := go run github.com/bufbuild/buf/cmd/buf@v1.57.2
 # commit the backend's proto/buf.lock pins, for google.rpc.BadRequest in its errors.
 API_INPUT := $(BACKEND_REPO)\#ref=$(BACKEND_API_VERSION),subdir=proto
 GOOGLEAPIS := buf.build/googleapis/googleapis:8ac61b9e502343289c8c42b17aa5b245
-# The draft OSAC Models schema used only by the plugin dev server.
+# OSAC Fulfillment public Models + Subscriptions schema the plugin uses via /api/fulfillment.
 FULFILLMENT_MODELS_API_VERSION := $(strip $(shell cat .fulfillment-models-api-version))
-FULFILLMENT_MODELS_INPUT := https://github.com/ganeshmurthy/osac.git\#ref=$(FULFILLMENT_MODELS_API_VERSION),subdir=proto
+# Local checkout of osac proto/ (lab stack). Empty fetches from FULFILLMENT_MODELS_REPO at the pin.
+FULFILLMENT_PROTO_DIR ?=
+FULFILLMENT_MODELS_REPO ?= https://github.com/ganeshmurthy/osac.git
+FULFILLMENT_MODELS_INPUT := $(FULFILLMENT_MODELS_REPO)\#ref=$(FULFILLMENT_MODELS_API_VERSION),subdir=proto
 # Generates the TypeScript into $(1)/src/gen, from frontend/ (buf.gen.yaml runs the protoc-gen-es
 # in frontend/node_modules: make install first).
 generate-api-into = cd frontend && \
@@ -111,12 +114,33 @@ generate-api: ## Regenerate frontend/src/gen from the backend's proto at .backen
 
 # dev-cluster: the hub's backend, found by its label unless NAMESPACE is set (NAMESPACE, DEPLOYMENT,
 # SELECTOR: hack/forward-backend.sh), and Perses (PERSES_NAMESPACE, PERSES_SERVICE).
-generate-fulfillment-models-api: ## Regenerate the plugin's draft OSAC Models bindings from .fulfillment-models-api-version
+generate-fulfillment-models-api: ## Regenerate plugin OSAC Models+Subscriptions+Tenants bindings from .fulfillment-models-api-version
 	@tmp="$$(mktemp -d)" && trap 'rm -rf "$$tmp"' EXIT && \
-	(cd frontend && $(BUF) generate '$(FULFILLMENT_MODELS_INPUT)' \
-	  --path public/osac/public/v1/models_service.proto --template buf.gen.yaml -o "$$tmp") && \
+	gen="$$(mktemp -d)" && trap 'rm -rf "$$tmp" "$$gen"' EXIT && \
+	fe="$(CURDIR)/frontend" && \
+	printf '%s\n' 'version: v2' 'plugins:' \
+	  "  - local: $$fe/node_modules/.bin/protoc-gen-es" \
+	  '    out: gen' '    opt: target=ts' '    include_imports: true' \
+	  "  - local: $$fe/node_modules/.bin/protoc-gen-connect-query" \
+	  '    out: gen' '    opt: target=ts' > "$$tmp/buf.gen.yaml" && \
+	if [ -n "$(FULFILLMENT_PROTO_DIR)" ]; then \
+	  proto="$(FULFILLMENT_PROTO_DIR)"; \
+	elif [ -d "$(CURDIR)/../osac-standalone-sno-01/.work/osac-tag-sno-01/proto/public" ]; then \
+	  proto="$(CURDIR)/../osac-standalone-sno-01/.work/osac-tag-sno-01/proto/public"; \
+	else \
+	  echo "Cloning Fulfillment proto at $(FULFILLMENT_MODELS_API_VERSION)…" >&2; \
+	  git clone --depth 1 --filter=blob:none --sparse \
+	    "$(FULFILLMENT_MODELS_REPO)" "$$tmp/osac" && \
+	  (cd "$$tmp/osac" && git sparse-checkout set proto && git fetch --depth 1 origin "$(FULFILLMENT_MODELS_API_VERSION)" && git checkout "$(FULFILLMENT_MODELS_API_VERSION)") && \
+	  proto="$$tmp/osac/proto/public"; \
+	fi && \
+	(cd "$$proto" && $(BUF) generate . \
+	  --path osac/public/v1/models_service.proto \
+	  --path osac/public/v1/subscriptions_service.proto \
+	  --path osac/public/v1/tenants_service.proto \
+	  --template "$$tmp/buf.gen.yaml" -o "$$gen") && \
 	mkdir -p frontend/src/gen-fulfillment && \
-	rsync -a --delete "$$tmp/src/gen/" frontend/src/gen-fulfillment/
+	rsync -a --delete "$$gen/gen/" frontend/src/gen-fulfillment/
 
 dev-forward-backend:
 	BACKEND_ADDRESS=$(BACKEND_ADDRESS) hack/forward-backend.sh

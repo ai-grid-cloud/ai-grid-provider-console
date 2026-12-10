@@ -1,5 +1,7 @@
 import { createRouterTransport, type Interceptor, type ServiceImpl, type Transport } from '@connectrpc/connect';
 import { AiGrid, Clusters, createConsoleClients, Tenants, Models, Subscriptions, type ConsoleClients } from './clients';
+import { Subscriptions as FulfillmentSubscriptions } from '../../gen-fulfillment/osac/public/v1/subscriptions_service_pb';
+import { Models as FulfillmentModels } from '../../gen-fulfillment/osac/public/v1/models_service_pb';
 
 /**
  * The methods a test implements, per service. A method left out answers Unimplemented, as an RPC
@@ -11,6 +13,10 @@ export type FakeBackend = {
   tenants?: Partial<ServiceImpl<typeof Tenants>>;
   models?: Partial<ServiceImpl<typeof Models>>;
   subscriptions?: Partial<ServiceImpl<typeof Subscriptions>>;
+  /** OSAC Fulfillment Models (`osac.public.v1`); used by the plugin Models cutover. */
+  fulfillmentModels?: Partial<ServiceImpl<typeof FulfillmentModels>>;
+  /** OSAC Fulfillment Subscriptions (`osac.public.v1`). */
+  fulfillmentSubscriptions?: Partial<ServiceImpl<typeof FulfillmentSubscriptions>>;
 };
 
 /**
@@ -29,6 +35,8 @@ export const fakeClients = (
       service(Tenants, backend.tenants ?? {});
       service(Models, backend.models ?? {});
       service(Subscriptions, backend.subscriptions ?? {});
+      service(FulfillmentModels, backend.fulfillmentModels ?? {});
+      service(FulfillmentSubscriptions, backend.fulfillmentSubscriptions ?? {});
     },
     // JSON, as the console's own transport sends; createRouterTransport defaults to binary.
     { transport: { interceptors, useBinaryFormat: false } },
