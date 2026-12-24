@@ -31,7 +31,7 @@ COPY --chown=1001:0 bff/ ./
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -ldflags "-s -w -X github.com/ai-grid-cloud/ai-grid-provider-console/bff/internal/api.Version=${CONSOLE_VERSION}" -o /tmp/out/bff ./cmd
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:1794186410@sha256:f26ef64172ea61f5ac5ba4be8c5c738bf8760b22b3e5148ce7b40f7308ab32db
+FROM registry.access.redhat.com/ubi9/ubi-minimal:1798011059@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d
 WORKDIR /
 # Owned by root and world-readable, so OpenShift's arbitrary UID (group 0) can run and serve them.
 COPY --from=bff-builder --chown=0:0 /tmp/out/bff /bff
