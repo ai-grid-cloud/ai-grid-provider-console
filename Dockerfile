@@ -9,7 +9,7 @@
 # the target's (--platform, linux/amd64 for the hub): the frontend is static files and Go
 # cross-compiles to TARGETOS/TARGETARCH, so an arm64 Mac builds an amd64 image without emulation.
 
-FROM --platform=$BUILDPLATFORM registry.access.redhat.com/ubi9/nodejs-22:1793903487@sha256:18efae02a19cdfbda303ff98d096cfcc2e123f300aff146e7dab1e75b9116dec AS frontend-builder
+FROM --platform=$BUILDPLATFORM registry.access.redhat.com/ubi9/nodejs-22:1798090442@sha256:94d781604e6cfb261746b88d495f03b2641ce9b55af95a2f90814f0575ccc3fe AS frontend-builder
 WORKDIR /opt/app-root/src/frontend
 RUN npm install -g pnpm@11.22.0
 COPY --chown=1001:0 frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
